@@ -3,5 +3,5 @@
 // 留空代表不啟用成績回傳，學生端不會看到回傳相關的提示。
 // 設定方式見 google-apps-script/README.md。
 window.SCI_CONFIG = {
-  submitUrl: ""
+  submitUrl: "https://script.google.com/macros/s/AKfycbwf9eYuLVzjsHCke45qIX2LcCuwHPTa9RVPiHJopHpa4sRAJGNgtbaYbOQQnYZlkXmJ2Q/exec"
 };
