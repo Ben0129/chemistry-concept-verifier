@@ -37,7 +37,11 @@
 - **錯題本**：沒有全對的題目自動加入，之後答對自動移出；也可手動收藏。
 - **學習紀錄**：各科、各單元、各難度、各學習內容的正確率，自動找出弱點並可一鍵練習；可匯出／匯入紀錄。
 
-作答紀錄只存在使用者自己的瀏覽器（localStorage）。舊版「學測化學刷題站」的紀錄會自動轉移。
+作答紀錄存在使用者自己的瀏覽器（localStorage）。舊版「學測化學刷題站」的紀錄會自動轉移。
+
+### 成績回傳到老師的 Google 試算表（選用）
+
+老師可以讓學生的考試與練習結果自動回傳到自己的 Google 試算表：在試算表中貼上 [`google-apps-script/Code.gs`](google-apps-script/Code.gs) 並部署為網頁應用程式，再把網址填入 [`assets/config.js`](assets/config.js) 的 `submitUrl`。學生在網站的 **我的資料** 填寫班級、座號、姓名與班級代碼後，交卷與完成練習時會自動回傳；離線或失敗時暫存在瀏覽器，之後自動重送。試算表會自動建立「考試紀錄」「練習紀錄」「作答明細」三個工作表。完整步驟見 [`google-apps-script/README.md`](google-apps-script/README.md)。`submitUrl` 留空時不啟用，學生端不會看到回傳相關提示。
 
 ## 目錄結構
 
@@ -45,6 +49,8 @@
 index.html                 網站入口
 assets/
   app.js                   網站程式（原生 JavaScript，無框架）
+  submit.js                成績回傳（學生資料、待回傳佇列、自動重送）
+  config.js                老師設定：成績回傳網址 submitUrl
   style.css                樣式（支援深色模式、手機版）
   data.js                  由 data/ 打包產生，請勿手動修改
 data/
@@ -57,6 +63,10 @@ tools/
   build_data.py            檢查代碼與題號並打包成 assets/data.js
   check_bank.py            檢查題庫格式、配分、難度配比、答案分布、選修概念
   smoke_test.js            以瀏覽器走過所有頁面並模擬作答每份試卷
+  test_submit.js           測試成績回傳：模擬試算表執行 Code.gs，並以瀏覽器走完回傳流程
+google-apps-script/
+  Code.gs                  貼到 Google 試算表的接收程式
+  README.md                老師設定步驟
 ```
 
 ## 新增或修改內容
