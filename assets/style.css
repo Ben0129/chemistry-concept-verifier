@@ -224,6 +224,16 @@ mark { background: var(--warn-soft); color: inherit; padding: 0 2px; border-radi
 .score-big { font-size: 2.4rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .bank-cell { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 
+/* 成績回傳 */
+.notice { background: var(--warn-soft); border-color: transparent; }
+.form-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.form-grid label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: .92rem; }
+.form-grid input { font: inherit; font-weight: 400; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.submit-status { margin-top: 8px; padding: 6px 10px; border-radius: 8px; font-size: .9rem; background: var(--surface-2); }
+.submit-status.ok { background: var(--ok-soft); color: var(--ok); }
+.submit-status.bad { background: var(--bad-soft); color: var(--bad); }
+.submit-status.warn { background: var(--warn-soft); }
+
 /* 統計 */
 .hbar { display: grid; grid-template-columns: 150px 1fr 70px; gap: 10px; align-items: center; margin: 6px 0; font-size: .92rem; }
 .hbar .track { height: 10px; background: var(--surface-2); border-radius: 5px; overflow: hidden; }

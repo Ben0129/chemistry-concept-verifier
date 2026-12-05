@@ -163,6 +163,86 @@
   }
   const unitLabel = (u) => `${subjectById[u.subject].name}・${u.title}`;
 
+  // ---------- 成績回傳（見 assets/submit.js） ----------
+  const SUB = window.SciSubmit || null;
+  const submitOn = () => !!(SUB && SUB.enabled());
+  function detailOf(q, picked) {
+    if (!q) return null;
+    return { qid: q.id, subject: subjectById[q.subject].name, unit: unitById[q.unitId] ? unitById[q.unitId].title : "", code: q.code,
+      level: q.level, type: q.type, picked: (picked || []).join(""), answer: q.answer, ratio: grade(q, picked) };
+  }
+  function examPayload(ex, withDetails) {
+    const auto = ex.items.reduce((a, it) => a + (qById[it.id] ? grade(qById[it.id], ex.answers[it.id]) * it.pts : 0), 0);
+    const self = Object.values(ex.selfScore || {}).reduce((a, b) => a + (+b || 0), 0);
+    const mixedMax = ex.mixed.map((id) => mixedById[id]).filter(Boolean).reduce((a, m) => a + m.points.reduce((x, y) => x + y, 0), 0);
+    return { id: ex.submitId, examId: ex.id, title: ex.title, autoScore: +auto.toFixed(1), selfScore: self,
+      max: ex.items.reduce((a, it) => a + it.pts, 0) + mixedMax, durationSec: Math.round((ex.end - ex.start) / 1000),
+      details: withDetails ? ex.items.map((it) => detailOf(qById[it.id], ex.answers[it.id])).filter(Boolean) : [] };
+  }
+  function submitStatusHtml(id) {
+    if (!submitOn() || !id) return "";
+    const st = SUB.status(id) || { status: "pending" };
+    if (!SUB.profileComplete()) return `<div class="submit-status warn" data-sid="${esc(id)}">尚未填寫學生資料，成績還沒有回傳給老師。<a href="#/me">前往填寫</a>，填好後會自動補傳。</div>`;
+    const map = { pending: ["", "正在回傳到老師的試算表…"], waiting: ["warn", "等待回傳…"], sent: ["ok", "✓ 已回傳到老師的試算表"],
+      error: ["bad", `✗ 回傳失敗：${esc(st.msg || "")}`] };
+    const [cls, text] = map[st.status] || map.pending;
+    return `<div class="submit-status ${cls}" data-sid="${esc(id)}">${text}${st.status === "error" ? `（<a href="#/me">查看回傳狀態</a>）` : ""}</div>`;
+  }
+  function refreshSubmitStatus() {
+    app.querySelectorAll(".submit-status[data-sid]").forEach((el) => { el.outerHTML = submitStatusHtml(el.dataset.sid) || "<span></span>"; });
+    const list = document.getElementById("sendList");
+    if (list) renderSendList(list);
+  }
+  window.addEventListener("sci-submit-change", refreshSubmitStatus);
+
+  // ---------- 我的資料 ----------
+  function viewMe() {
+    if (!SUB) { notFound(); return; }
+    const p = SUB.profile(), on = SUB.enabled();
+    app.innerHTML = `
+      <h1>我的資料</h1>
+      ${on ? `<p class="muted">填寫後，你的考試與練習結果會自動回傳到老師的 Google 試算表。</p>`
+        : `<div class="card notice">老師尚未設定成績回傳，你的作答紀錄只存在這台裝置的瀏覽器中。</div>`}
+      <form class="card" id="mef" autocomplete="off">
+        <div class="form-grid">
+          <label>班級<input name="className" maxlength="20" value="${esc(p.className)}" placeholder="例如 301" required></label>
+          <label>座號<input name="seat" maxlength="10" inputmode="numeric" value="${esc(p.seat)}" placeholder="例如 12" required></label>
+          <label>姓名<input name="name" maxlength="30" value="${esc(p.name)}" required></label>
+          <label>班級代碼<input name="token" maxlength="40" value="${esc(p.token)}" placeholder="老師提供的代碼"></label>
+        </div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">儲存</button>
+          ${on ? `<button type="button" class="btn" id="testConn">測試連線</button>` : ""}<span class="small muted" id="meMsg"></span></div>
+        <p class="small muted" style="margin-top:12px">回傳的內容：班級、座號、姓名、試卷或練習名稱、分數、作答時間，以及每一題的作答與對錯；班級代碼只用來驗證，不會寫入試算表。資料只會送到老師設定的試算表，以上欄位也只存在這台裝置的瀏覽器中。</p>
+      </form>
+      ${on ? `<h2>回傳狀態</h2><div class="card" id="sendList"></div>` : ""}`;
+    const f = document.getElementById("mef"), msg = document.getElementById("meMsg");
+    f.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(f);
+      SUB.saveProfile({ className: fd.get("className"), seat: fd.get("seat"), name: fd.get("name"), token: fd.get("token") });
+      msg.textContent = on ? "已儲存，正在補傳尚未回傳的資料…" : "已儲存。";
+    });
+    const t = document.getElementById("testConn");
+    if (t) t.addEventListener("click", async () => {
+      msg.textContent = "連線測試中…";
+      try { await SUB.test(); msg.textContent = "✓ 可以連到老師的試算表。"; } catch (err) { msg.textContent = "✗ 無法連線：" + err.message; }
+    });
+    const list = document.getElementById("sendList");
+    if (list) renderSendList(list);
+  }
+  function renderSendList(el) {
+    const n = SUB.outboxCount(), h = SUB.history().slice(0, 20);
+    const label = { pending: "回傳中", waiting: "等待回傳", sent: "✓ 已回傳", error: "✗ 失敗" };
+    el.innerHTML = `<div class="row"><span>${n ? `尚有 ${n} 筆待回傳` : "沒有待回傳的資料"}</span><span class="spacer"></span>
+        ${n ? `<button class="btn sm" id="resend">立即重送</button>` : ""}</div>
+      ${h.length ? `<table class="list" style="margin-top:10px"><thead><tr><th>時間</th><th>內容</th><th>狀態</th></tr></thead><tbody>${h.map((x) =>
+        `<tr><td>${new Date(x.at).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td><td>${x.kind === "exam" ? "考試" : "練習"}：${esc(x.title || "")}</td>
+         <td>${label[x.status] || ""}${x.status === "error" && x.msg ? `<div class="small muted">${esc(x.msg)}</div>` : ""}</td></tr>`).join("")}</tbody></table>`
+        : `<p class="small muted">還沒有回傳紀錄。</p>`}`;
+    const b = el.querySelector("#resend");
+    if (b) b.addEventListener("click", () => SUB.flush());
+  }
+
   // ---------- 首頁 ----------
   function viewHome() {
     const acc = accuracyOf(questions);
@@ -178,6 +258,7 @@
           <a class="btn" href="#/exam">做一份模擬試題</a>
         </div>
       </section>
+      ${submitOn() && !SUB.profileComplete() ? `<div class="card notice">老師已開啟成績回傳。請先到 <a href="#/me">我的資料</a> 填寫班級、座號與姓名，你的考試與練習結果才會回傳給老師。</div>` : ""}
       <div class="stat-row">
         <div class="stat"><div class="num">${units.length}</div><div class="lbl">知識庫單元（${nTopics} 個主題）</div></div>
         <div class="stat"><div class="num">${questions.length}</div><div class="lbl">選擇題</div></div>
@@ -503,11 +584,18 @@
     const byCode = {};
     wrong.forEach((id) => qById[id].codes.forEach((c) => (byCode[c] = (byCode[c] || 0) + 1)));
     const weak = Object.entries(byCode).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    if (submitOn() && ids.length && !s.submitId) {
+      s.submitId = SUB.newId();
+      sessionSet("practice", s);
+      SUB.submit("practice", { id: s.submitId, title: s.title, count: ids.length, correctCount: ids.length - wrong.length,
+        percent: pct(got, ids.length), details: ids.map((id) => detailOf(qById[id], s.answers[id])).filter(Boolean) });
+    }
     app.innerHTML = `
       <h1>練習結果</h1>
       <div class="card">
         <div class="score-big">${pct(got, ids.length)}%</div>
         <div class="muted">${esc(s.title)}・共 ${ids.length} 題，全對 ${ids.length - wrong.length} 題</div>
+        ${submitStatusHtml(s.submitId)}
         ${weak.length ? `<h3 style="margin-top:14px">建議複習</h3><ul>${weak.map(([c, n]) => `<li>${codeInfo[c] ? subjChip(codeInfo[c].subject) : ""} <a href="#/code/${encodeURIComponent(c)}">${c}</a>：${md(codeInfo[c] ? codeInfo[c].text : "")}（錯 ${n} 題）</li>`).join("")}</ul>` : ""}
         <div class="row" style="margin-top:12px">
           ${wrong.length ? `<button class="btn primary" id="redo">重做這次的錯題（${wrong.length}）</button>` : ""}
@@ -663,6 +751,7 @@
       <h1>${esc(ex.title)}</h1>
       ${S ? `<div class="card"><div class="score-big">${+(auto + selfSum).toFixed(1)} <span class="muted" style="font-size:1rem">/ ${max}</span></div>
         <div class="muted">選擇題 ${+auto.toFixed(1)} 分${mixedTotal ? `＋混合題自評 ${selfSum} 分（共 ${mixedTotal} 分）` : ""}・用時 ${Math.round((ex.end - ex.start) / 60000)} 分鐘</div>
+        ${submitStatusHtml(ex.submitId)}
         <div class="row" style="margin-top:10px"><a class="btn" href="#/exam">回試卷列表</a><button class="btn" id="retake">重新作答</button><a class="btn" href="#/review">錯題本</a></div></div>`
       : `<p class="muted small">建議作答時間 ${ex.minutes} 分鐘。作答會自動暫存，重新整理頁面不會遺失。</p>`}
       <section class="card">
@@ -719,6 +808,7 @@
         store.exams.push({ id: ex.id, title: ex.title, score: +autoScore().toFixed(1), max, date: ex.end, sec: Math.round((ex.end - ex.start) / 1000) });
         ex.historyIndex = store.exams.length - 1;
         save();
+        if (submitOn()) { ex.submitId = SUB.newId(); SUB.submit("exam", examPayload(ex, true)); }
         sessionSet("exam", ex);
         clearInterval(timerHandle);
         viewExamRun();
@@ -730,12 +820,13 @@
         ex.selfScore[inp.dataset.self] = v;
         const total = autoScore() + Object.values(ex.selfScore).reduce((a, b) => a + b, 0);
         if (store.exams[ex.historyIndex]) { store.exams[ex.historyIndex].score = +total.toFixed(1); save(); }
+        if (submitOn() && ex.submitId) SUB.submit("exam", examPayload(ex, false)); // 同一編號重送，接收端會更新分數
         sessionSet("exam", ex);
         viewExamRun();
       }));
       document.getElementById("retake").addEventListener("click", () => {
         Object.assign(ex, { submitted: false, answers: {}, mixedText: {}, selfScore: {}, start: Date.now() });
-        delete ex.end; delete ex.historyIndex;
+        delete ex.end; delete ex.historyIndex; delete ex.submitId;
         sessionSet("exam", ex);
         viewExamRun();
         window.scrollTo(0, 0);
@@ -862,9 +953,10 @@
         break;
       case "review": viewReview(); break;
       case "stats": viewStats(); break;
+      case "me": viewMe(); break;
       default: notFound();
     }
-    const titles = { kb: "知識庫", code: "學習內容", practice: "刷題練習", exam: "模擬試題", review: "錯題本", stats: "學習紀錄" };
+    const titles = { kb: "知識庫", code: "學習內容", practice: "刷題練習", exam: "模擬試題", review: "錯題本", stats: "學習紀錄", me: "我的資料" };
     document.title = (titles[parts[0]] ? titles[parts[0]] + "｜" : "") + D.title;
     if (!keepScroll) window.scrollTo(0, 0);
   }
