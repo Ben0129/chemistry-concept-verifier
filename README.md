@@ -32,6 +32,7 @@
 ## 網站功能
 
 - **知識庫**：依科目、單元閱讀，可全文搜尋；點學習內容代碼可看到該條目的所有知識點與題目。
+- **投影片播放與 PPT 下載**：每個知識庫單元都能以 16:9 投影片播放（單元封面、主題目錄、重點、整理表、公式、常見迷思、學測考點），適合上課投影或自己複習。鍵盤 ←／→（或空白鍵、PageUp／PageDown、簡報筆）換頁，Home／End 到第一／最後一張，F 全螢幕，Esc 結束；手機可左右滑動。也可下載同樣內容的 PowerPoint 檔（`slides/<單元>.pptx`，28 個單元共約 400 張），在 PowerPoint、Keynote 或 Google 簡報中編輯。投影片的內容太長時會自動分頁（標題加「（續）」）或稍微縮小字級（內文最小 15pt）。
 - **刷題練習**：依科目、單元、難度、題型、未做過／錯題篩選；作答後立即顯示答案、詳解與相關知識點。
 - **模擬試題**：分科單元試卷，或從所選科目隨機組成「綜合模擬卷」（題目平均分配各科，基礎／標準／挑戰三種難度，滿分 100）；計時、答案卡、交卷後自動批改選擇題，混合題對照評分規準自評。
 - **題目分析（讀題螢光筆）**：在刷題、模擬試題、錯題本中，自動以六種顏色標註讀題要注意的文字——紅色否定／例外、黃色題目要求、綠色條件／前提、紫色題幹給的規則或資料、藍色數據與單位、橘色絕對詞（選項中），並依題目產生讀題提示（否定問法、多選計分、單位換算、套用題幹規則、計算步驟、論證格式）。題目附表格時提供「表格趨勢分析」（增減、趨於定值、正負轉換、重複測量……），考試作答中不顯示、交卷後才顯示，練習時預設收合。可隨時切換開關；知識庫「跨科統整 → 學測仿真題型與作答策略」有顏色說明與「陌生圖表判讀法」六步驟。
@@ -52,9 +53,12 @@ assets/
   app.js                   網站程式（原生 JavaScript，無框架）
   submit.js                成績回傳（學生資料、待回傳佇列、自動重送）
   analyze.js               題目分析（螢光筆標註、讀題提示、表格趨勢分析）
+  slides.js                知識庫投影片的分頁與字級規則（網站播放與 PPT 共用）
   config.js                老師設定：成績回傳網址 submitUrl
   style.css                樣式（支援深色模式、手機版）
   data.js                  由 data/ 打包產生，請勿手動修改
+slides/
+  <單元>.pptx              知識庫的 PowerPoint 投影片，由 tools/build_slides.py 產生
 data/
   subjects.json            科目清單（名稱、資料夾、代表色）
   physics/  chemistry/  biology/  earth/  integrated/
@@ -67,6 +71,8 @@ tools/
   smoke_test.js            以瀏覽器走過所有頁面並模擬作答每份試卷
   test_submit.js           測試成績回傳：模擬試算表執行 Code.gs，並以瀏覽器走完回傳流程
   test_analyze.js          測試題目分析：對全站題目執行標註並檢查原文不變，以及瀏覽器行為
+  build_slides.py          把知識庫轉成 slides/*.pptx（需要 python-pptx 與 Node.js）
+  test_slides.js           測試投影片：內容完整、PPT 與知識庫一致、瀏覽器逐張檢查不超出版面
 google-apps-script/
   Code.gs                  貼到 Google 試算表的接收程式
   README.md                老師設定步驟
@@ -77,7 +83,8 @@ google-apps-script/
 1. 編輯 `data/<科目>/questions/*.json` 或 `knowledge/*.json`（格式見下）。
 2. 檢查題庫：`python3 tools/check_bank.py`。ERROR 必須修正；WARN 逐條判斷（例如選修概念只要題幹已附規則即可保留）。
 3. 重新打包：`python3 tools/build_data.py`（網站讀的是 `assets/data.js`，不執行這一步網站不會更新）。
-4. （選用）瀏覽器測試：`node tools/smoke_test.js`（需要 Playwright）。
+4. 修改了知識庫時，重新產生 PPT：`python3 tools/build_slides.py`（需要 `pip install python-pptx`；網站的投影片播放會自動更新，只有下載的 PPT 檔需要這一步）。`python3 tools/build_slides.py --check` 可檢查 PPT 是否與知識庫一致。
+5. （選用）瀏覽器測試：`node tools/smoke_test.js`、`node tools/test_slides.js`（需要 Playwright）。
 
 題目格式：
 

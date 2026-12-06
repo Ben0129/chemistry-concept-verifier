@@ -1,6 +1,6 @@
 /* 學測自然科統整複習：單頁應用（不需框架、不需伺服器）
  * 資料來源：assets/data.js（由 tools/build_data.py 從 data/<科目>/*.json 產生）
- * 路由：#/  #/kb[?s=科目&q=搜尋]  #/kb/<unit>[/<topic>]  #/code/<code>
+ * 路由：#/  #/kb[?s=科目&q=搜尋]  #/kb/<unit>[/<topic>]  #/slides/<unit>[/<第幾張>]  #/code/<code>
  *       #/practice[?s=|unit=|codes=]  #/practice/run
  *       #/exam[?s=]  #/exam/<unit>/<bankKey>  #/exam/run  #/review  #/stats
  */
@@ -356,6 +356,7 @@
           <h3 style="margin:2px 0 6px"><a href="#/kb/${u.id}">${esc(u.title)}</a></h3>
           <p class="small muted">${md(u.summary)}</p>
           <ul class="small" style="padding-left:1.2em;margin:6px 0 0">${u.topics.map((t) => `<li><a href="#/kb/${u.id}/${t.id}">${esc(t.title)}</a></li>`).join("")}</ul>
+          <div class="row small" style="margin-top:8px"><a class="btn sm" href="#/slides/${u.id}">▶ 投影片</a><a class="btn sm" href="${pptHref(u.id)}" download>下載 PPT</a></div>
         </div>`).join("")}</div>`).join("") +
         (sid ? `<h2>學習內容總覽</h2><div class="card">${codeIndexHtml(subjectById[sid])}</div>
           ${subjectById[sid].curriculum.not_tested ? `<h2>學測不考（選修）</h2><div class="card small"><ul style="padding-left:1.2em;margin:0">${subjectById[sid].curriculum.not_tested.map((x) => `<li>${md(x)}</li>`).join("")}</ul></div>` : ""}`
@@ -363,7 +364,7 @@
     }
     app.innerHTML = `
       <h1>知識庫</h1>
-      <p class="muted">依科目與單元整理的重點、公式、常見迷思與學測考點。</p>
+      <p class="muted">依科目與單元整理的重點、公式、常見迷思與學測考點。每個單元都可以「投影片播放」，或下載 PPT 檔上課使用。</p>
       ${subjectTabs("#/kb", sid)}
       <div class="card"><input type="search" id="kbSearch" placeholder="搜尋${sid ? subjectById[sid].name : "全部科目"}的知識點" value="${esc(query)}" aria-label="搜尋知識庫"></div>
       ${body}`;
@@ -407,6 +408,7 @@
       <p class="muted">${esc(u.subunits || "")}</p>
       <p>${md(u.summary)}</p>
       <div class="row" style="margin-bottom:16px">
+        <a class="btn" href="#/slides/${uid}">▶ 投影片播放</a><a class="btn" href="${pptHref(uid)}" download>下載 PPT</a>
         ${qs.length ? `<a class="btn primary" href="#/practice?unit=${uid}">刷本單元 ${qs.length} 題</a><a class="btn" href="#/exam?s=${s.id}">${esc(s.name)}試卷</a>`
           : banks.some((b) => b.unitId === uid) ? `<a class="btn primary" href="#/exam?s=${s.id}">做本單元的混合題組試卷</a>` : `<span class="muted small">本單元題庫建置中。</span>`}
       </div>
@@ -422,6 +424,159 @@
       if (el) setTimeout(() => el.scrollIntoView({ block: "start" }), 0);
     }
   }
+  // ---------- 投影片播放 ----------
+  // 分頁與字級由 assets/slides.js 決定（與 slides/*.pptx 相同）；版面以英吋設計，--in 為 1 英吋的像素數。
+  let deckState = null;
+  const pptHref = (uid) => `slides/${uid}.pptx`;
+  const IN = (x) => `calc(var(--in) * ${+x.toFixed(4)})`;
+  const PT = (pt) => `calc(var(--in) * ${+(pt / 72).toFixed(4)} * var(--k, 1))`;
+  function slideHtml(s) {
+    const G = window.SciSlides.GEOM, b = G.body;
+    const box = (x, y, w, h, cls, inner, extra) => `<div class="${cls}" style="left:${IN(x)};top:${IN(y)};width:${IN(w)};height:${IN(h)};${extra || ""}">${inner}</div>`;
+    const foot = box(G.margin, G.footY, 9.5, 0.35, "sl-foot", esc(s.label)) +
+      (s.kind === "end" ? "" : box(G.w - G.margin - 2, G.footY, 2, 0.35, "sl-foot r", `${s.index} / ${s.total}`));
+    if (s.kind === "title") {
+      return `<div class="sl sl-cover">
+        ${box(1, 1.35, 11.3, 0.5, "sl-k", esc(s.kicker), `font-size:${PT(22)}`)}
+        ${box(1, 1.95, 11.3, 1.3, "sl-cover-title", md(s.title), `font-size:${PT(44)}`)}
+        ${s.subtitle ? box(1, 3.3, 11.3, 0.6, "sl-cover-sub", md(s.subtitle), `font-size:${PT(20)}`) : ""}
+        ${s.summary ? box(1, 4.15, 11.3, 2.2, "sl-cover-sum", md(s.summary), `font-size:${PT(17)}`) : ""}
+        <div class="sl-cover-band"></div></div>`;
+    }
+    if (s.kind === "end") {
+      return `<div class="sl sl-end"><div class="sl-bar"></div>
+        ${box(1, 2, 11.3, 1, "sl-end-title", esc(s.title), `font-size:${PT(40)}`)}
+        ${box(1.5, 3.35, 10.3, 2.6, "sl-end-body", s.items.map((x) => `<p>${md(x)}</p>`).join(""), `font-size:${PT(22)}`)}
+        ${foot}</div>`;
+    }
+    const pt = s.pt, gap = `margin-top:${PT(pt * G.paraGap)}`;
+    const li = (cls, mark, html, style) => `<li class="${cls}" style="${style}"><span class="sl-mark">${mark}</span>${html}</li>`;
+    let inner = "", cls = "", boxed = "";
+    if (s.kind === "agenda") {
+      inner = `<ol class="sl-agenda">${s.items.map((x, i) => { const [n, ...r] = x.split(". "); return `<li style="${i ? gap : ""}"><span class="sl-num">${n}</span>${md(r.join(". "))}</li>`; }).join("")}</ol>`;
+    } else if (s.kind === "bullets") {
+      inner = `<ul class="sl-list">${s.items.map((x, i) => li("", "●", md(x), i ? gap : "")).join("")}</ul>`;
+    } else if (s.kind === "tips" || s.kind === "formulas") {
+      cls = s.kind === "tips" ? "sl-tips" : "sl-formulas";
+      boxed = box(b.x - 0.2, b.y - 0.18, b.w + 0.4, Math.min(b.h, s.bodyH + 0.1) + 0.36, "sl-boxbg " + cls, "");
+      inner = `<ul class="sl-list">${s.items.map((x, i) => li("", s.kind === "tips" ? "★" : "▸", s.kind === "tips" ? md(x) : `<strong>${md(x.name)}</strong>：${md(x.expr)}`, i ? gap : "")).join("")}</ul>`;
+    } else if (s.kind === "mis") {
+      inner = `<ul class="sl-list">${s.items.map((m, i) => li("w", "✗", md(m.wrong), i ? `margin-top:${PT(pt * 0.92)}` : "") + li("r", "✓", md(m.right), gap)).join("")}</ul>`;
+    } else if (s.kind === "table") {
+      inner = `<table class="sl-table"><colgroup>${s.widths.map((w) => `<col style="width:${(w * 100).toFixed(2)}%">`).join("")}</colgroup>
+        <thead><tr>${s.rows[0].map((c) => `<th>${md(c)}</th>`).join("")}</tr></thead>
+        <tbody>${s.rows.slice(1).map((r) => `<tr>${r.map((c) => `<td>${md(c == null ? "" : c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    }
+    return `<div class="sl sl-${s.kind}"><div class="sl-bar"></div>
+      ${box(G.margin, 0.3, b.w, 0.35, "sl-k", esc(s.kicker), `font-size:${PT(13)}`)}
+      ${box(G.margin, G.titleY, b.w, G.titleH, "sl-title", md(s.title), `font-size:${PT(s.titlePt)}`)}
+      <div class="sl-rule" style="left:${IN(G.margin)};top:${IN(1.6)};width:${IN(b.w)}"></div>
+      ${boxed}
+      ${box(b.x, b.y, b.w, b.h, "sl-body", inner, `font-size:${PT(s.kind === "table" ? s.pt : pt)};--ind:${IN(G.indent)}`)}
+      ${foot}</div>`;
+  }
+  function viewSlides(uid, n) {
+    const u = unitById[uid];
+    if (!u || !window.SciSlides) return notFound();
+    const s = subjectById[u.subject];
+    const deck = window.SciSlides.buildDeck(u, s, { questionCount: questions.filter((q) => q.unitId === uid).length });
+    const cur = Math.min(Math.max(parseInt(n, 10) || 1, 1), deck.length);
+    deckState = { uid, deck, cur };
+    document.body.classList.add("presenting");
+    app.innerHTML = `
+      <div class="deck" id="deck" style="--sc:${s.color}">
+        <div class="deck-stage" id="deckStage"><div class="deck-slide" id="deckSlide" aria-live="polite"></div></div>
+        <div class="deck-progress"><div id="deckProg"></div></div>
+        <div class="deck-bar">
+          <a class="btn sm" href="#/kb/${uid}" title="結束播放（Esc）">✕ 結束</a>
+          <select id="deckJump" aria-label="跳到投影片">${deck.map((x) => `<option value="${x.index}">${x.index}. ${esc(plain(x.title))}</option>`).join("")}</select>
+          <span class="spacer"></span>
+          <button class="btn sm" id="deckPrev" aria-label="上一張">←</button>
+          <span class="deck-count" id="deckCount"></span>
+          <button class="btn sm" id="deckNext" aria-label="下一張">→</button>
+          <span class="spacer"></span>
+          <a class="btn sm" href="${pptHref(uid)}" download>下載 PPT</a>
+          <button class="btn sm" id="deckFull" title="全螢幕（F）">⛶ 全螢幕</button>
+        </div>
+      </div>`;
+    document.getElementById("deckPrev").addEventListener("click", () => goSlide(deckState.cur - 1));
+    document.getElementById("deckNext").addEventListener("click", () => goSlide(deckState.cur + 1));
+    document.getElementById("deckJump").addEventListener("change", (e) => goSlide(+e.target.value));
+    document.getElementById("deckFull").addEventListener("click", toggleFull);
+    const stage = document.getElementById("deckStage");
+    let tx = null, ty = null;
+    stage.addEventListener("touchstart", (e) => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+    stage.addEventListener("touchend", (e) => {
+      if (tx == null) return;
+      const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) goSlide(deckState.cur + (dx < 0 ? 1 : -1));
+      tx = null;
+    });
+    renderSlide();
+  }
+  function goSlide(n) {
+    if (!deckState) return;
+    const m = Math.min(Math.max(n, 1), deckState.deck.length);
+    if (m === deckState.cur) return;
+    deckState.cur = m;
+    history.replaceState(null, "", `#/slides/${deckState.uid}/${m}`);
+    renderSlide();
+  }
+  function renderSlide() {
+    const { deck, cur } = deckState;
+    const el = document.getElementById("deckSlide");
+    if (!el) return;
+    el.innerHTML = slideHtml(deck[cur - 1]);
+    document.getElementById("deckCount").textContent = `${cur} / ${deck.length}`;
+    document.getElementById("deckJump").value = String(cur);
+    document.getElementById("deckProg").style.width = `${(cur / deck.length) * 100}%`;
+    document.getElementById("deckPrev").disabled = cur === 1;
+    document.getElementById("deckNext").disabled = cur === deck.length;
+    fitSlide();
+  }
+  // 依視窗大小縮放投影片（保持 16:9）；內文萬一超出版面（字型與估算不同時），自動縮小字級
+  function fitSlide() {
+    const stage = document.getElementById("deckStage"), el = document.getElementById("deckSlide");
+    if (!stage || !el) return;
+    const G = window.SciSlides.GEOM;
+    const cs = getComputedStyle(stage);
+    const sw = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const sh = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const w = Math.max(100, Math.min(sw, (sh * G.w) / G.h));
+    el.style.width = w + "px";
+    el.style.height = (w * G.h) / G.w + "px";
+    el.style.setProperty("--in", w / G.w + "px");
+    const body = el.querySelector(".sl-body");
+    if (!body) return;
+    let k = 1;
+    body.style.setProperty("--k", 1);
+    while (body.scrollHeight > body.clientHeight + 1 && k > 0.6) {
+      k -= 0.04;
+      body.style.setProperty("--k", k.toFixed(2));
+    }
+  }
+  function toggleFull() {
+    const d = document.getElementById("deck");
+    if (!d) return;
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (d.requestFullscreen) d.requestFullscreen().catch(() => {});
+  }
+  document.addEventListener("keydown", (e) => {
+    if (!deckState || !document.getElementById("deck") || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target && /^(SELECT|INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+    const k = e.key;
+    if (k === "ArrowRight" || k === "PageDown" || k === " " || k === "Enter") goSlide(deckState.cur + 1);
+    else if (k === "ArrowLeft" || k === "PageUp" || k === "Backspace") goSlide(deckState.cur - 1);
+    else if (k === "Home") goSlide(1);
+    else if (k === "End") goSlide(deckState.deck.length);
+    else if (k === "f" || k === "F") toggleFull();
+    else if (k === "Escape" && !document.fullscreenElement) location.hash = `#/kb/${deckState.uid}`;
+    else return;
+    e.preventDefault();
+  });
+  window.addEventListener("resize", () => { if (deckState) fitSlide(); });
+  document.addEventListener("fullscreenchange", () => { if (deckState) setTimeout(fitSlide, 50); });
+
   function viewCode(code) {
     const info = codeInfo[code];
     if (!info) return notFound();
@@ -975,13 +1130,17 @@
     const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
     const params = parseQuery(qs);
     clearInterval(timerHandle);
-    document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === (parts[0] === "code" ? "kb" : parts[0])));
+    document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === (parts[0] === "code" || parts[0] === "slides" ? "kb" : parts[0])));
     document.getElementById("nav").classList.remove("open");
     const keepScroll = parts[0] === "kb" && parts[2];
+    deckState = null;
+    document.body.classList.remove("presenting");
+    if (document.fullscreenElement && parts[0] !== "slides") document.exitFullscreen().catch(() => {});
     switch (parts[0]) {
       case undefined: viewHome(); break;
       case "kb": parts[1] ? viewKbUnit(parts[1], parts[2]) : viewKbIndex(params); break;
       case "code": viewCode(parts[1]); break;
+      case "slides": viewSlides(parts[1], parts[2]); break;
       case "practice": parts[1] === "run" ? viewPracticeRun() : viewPracticeSetup(params); break;
       case "exam":
         if (parts[1] === "run") viewExamRun();
@@ -993,7 +1152,7 @@
       case "me": viewMe(); break;
       default: notFound();
     }
-    const titles = { kb: "知識庫", code: "學習內容", practice: "刷題練習", exam: "模擬試題", review: "錯題本", stats: "學習紀錄", me: "我的資料" };
+    const titles = { kb: "知識庫", slides: "投影片", code: "學習內容", practice: "刷題練習", exam: "模擬試題", review: "錯題本", stats: "學習紀錄", me: "我的資料" };
     document.title = (titles[parts[0]] ? titles[parts[0]] + "｜" : "") + D.title;
     if (!keepScroll) window.scrollTo(0, 0);
   }
