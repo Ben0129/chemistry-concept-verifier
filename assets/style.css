@@ -224,6 +224,34 @@ mark { background: var(--warn-soft); color: inherit; padding: 0 2px; border-radi
 .score-big { font-size: 2.4rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .bank-cell { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 
+/* 題目分析：螢光筆 */
+:root {
+  --hl-neg: #ffb3c1; --hl-ask: #fff176; --hl-cond: #b9f6ca; --hl-given: #e1bee7; --hl-data: #b3e5fc; --hl-abs: #ffcc80;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --hl-neg: rgba(255, 82, 119, .42); --hl-ask: rgba(255, 214, 0, .35); --hl-cond: rgba(0, 200, 83, .32);
+    --hl-given: rgba(186, 104, 200, .42); --hl-data: rgba(41, 182, 246, .34); --hl-abs: rgba(255, 152, 0, .42);
+  }
+}
+mark.hl { color: inherit; padding: 0 2px; border-radius: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+mark.hl-neg { background: var(--hl-neg); border-bottom: 2px solid #d81b60; font-weight: 600; }
+mark.hl-ask { background: var(--hl-ask); }
+mark.hl-cond { background: var(--hl-cond); }
+mark.hl-given { background: var(--hl-given); }
+mark.hl-data { background: var(--hl-data); }
+mark.hl-abs { background: var(--hl-abs); border-bottom: 2px dashed #e65100; }
+.hl-bar { margin: 0 0 12px; }
+.hl-bar .row { gap: 12px; }
+.hl-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: .85rem; }
+.hl-chip { display: inline-flex; gap: 4px; align-items: baseline; }
+.tips { margin: 10px 0 12px; padding: 10px 14px; border-left: 4px solid var(--accent); background: var(--accent-soft); border-radius: 6px; font-size: .93rem; }
+.tips-title { font-weight: 700; margin-bottom: 4px; }
+.tips ul { margin: 4px 0; padding-left: 1.2em; }
+.tips li { margin: 2px 0; }
+.insights { margin-top: 6px; }
+.insights summary { cursor: pointer; color: var(--accent); font-size: .9rem; }
+
 /* 成績回傳 */
 .notice { background: var(--warn-soft); border-color: transparent; }
 .form-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }

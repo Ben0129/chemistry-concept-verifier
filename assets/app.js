@@ -134,12 +134,46 @@
   const subjChip = (sid) => (subjectById[sid] ? `<span class="chip subj" style="--sc:${subjectById[sid].color}">${esc(subjectById[sid].name)}</span>` : "");
   const levelChip = (lv) => `<span class="chip lv-${lv}">${lv}</span>`;
   const codeChips = (codes) => codes.map((c) => `<a class="chip" href="#/code/${encodeURIComponent(c)}" title="${esc(codeInfo[c] ? codeInfo[c].text : "")}">${esc(c)}</a>`).join(" ");
-  function dataTable(rows) {
+  function dataTable(rows, ann) {
     if (!rows || !rows.length) return "";
     const [head, ...body] = rows;
-    return `<div class="tbl-wrap"><table class="data"><thead><tr>${head.map((h) => `<th>${md(h)}</th>`).join("")}</tr></thead>
+    const th = (h) => (ann && AN ? AN.annotateHeader(md(h)) : md(h));
+    return `<div class="tbl-wrap"><table class="data"><thead><tr>${head.map((h) => `<th>${th(h)}</th>`).join("")}</tr></thead>
       <tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${md(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
+  // ---------- 題目分析（見 assets/analyze.js） ----------
+  const AN = window.SciAnalyze || null;
+  const HL_KEY = "sci-hl";
+  const hlOn = () => { if (!AN) return false; try { return localStorage.getItem(HL_KEY) !== "0"; } catch (e) { return true; } };
+  const setHl = (v) => { try { localStorage.setItem(HL_KEY, v ? "1" : "0"); } catch (e) { /* 忽略 */ } };
+  const stemHtml = (s) => (hlOn() ? AN.annotate(md(s), "stem") : md(s));
+  const optHtml = (s) => (hlOn() ? AN.annotate(md(s), "option") : md(s));
+  function hlBar() {
+    if (!AN) return "";
+    const on = hlOn();
+    return `<div class="hl-bar"><div class="row"><button type="button" class="btn sm ${on ? "primary" : ""}" data-hl-toggle aria-pressed="${on}">🖍 題目分析：${on ? "開" : "關"}</button>
+      <a class="small" href="#/kb/int3/int3-t5">顏色怎麼看</a><a class="small" href="#/kb/int3/int3-t6">陌生圖表判讀法</a></div>${on ? AN.legendHtml() : ""}</div>`;
+  }
+  // hideInsights：考試作答中不顯示表格趨勢分析（避免直接透露答案）
+  function tipsHtml(item, hideInsights) {
+    if (!hlOn()) return "";
+    const tips = AN.tipsFor(item);
+    const ins = item.table && !hideInsights ? AN.tableInsights(item.table) : [];
+    if (!tips.length && !item.table) return "";
+    return `<div class="tips"><div class="tips-title">讀題提示</div>
+      ${tips.length ? `<ul>${tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
+      ${item.table ? `<div class="small">附有表格：先看表頭每一欄的物理量與單位（藍色），再找數據的變化趨勢。<a href="#/kb/int3/int3-t6">陌生圖表判讀步驟</a></div>` : ""}
+      ${ins.length ? `<details class="insights"><summary>看表格趨勢分析（建議先自己讀過表格再打開）</summary><ul>${ins.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></details>` : ""}
+    </div>`;
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("[data-hl-toggle]");
+    if (!b) return;
+    setHl(!hlOn());
+    const y = window.scrollY;
+    route();
+    window.scrollTo(0, y);
+  });
   const qImage = (q) => (q.image ? `<img class="q-img" src="data/img/${esc(q.image)}" alt="題目附圖" style="width:${q.imgw || 240}px">` : "");
   function relatedTopicsHtml(codes) {
     const seen = new Set(), links = [];
@@ -508,6 +542,7 @@
     app.innerHTML = `
       <div class="row small"><a href="#/practice">← 練習設定</a><span class="spacer"></span><span class="muted">${esc(s.title)}・第 ${s.i + 1} / ${s.ids.length} 題・得分率 ${answered ? pct(got, answered) : 0}%</span></div>
       <div class="bar" role="progressbar" aria-valuenow="${s.i}" aria-valuemax="${s.ids.length}"><span style="width:${pct(s.i, s.ids.length)}%"></span></div>
+      ${hlBar()}
       <article class="card">${questionHtml(q, picked, done ? q.answer : null, { num: s.i + 1, interactive: !done })}
         ${done ? resultHtml(q, s.scores[q.id]) : ""}
         <div class="row" style="margin-top:14px">
@@ -541,15 +576,15 @@
         ${subjChip(q.subject)}<span class="chip">${q.type}</span>${levelChip(q.level)}<span class="chip">${esc(unitById[q.unitId] ? unitById[q.unitId].title : q.unitId)}</span>
         ${codeChips(q.codes)}<span class="muted small">${esc(q.id)}</span>
       </div>
-      <div class="q-stem">${o.num ? `<span class="q-num">${o.num}.</span>` : ""}${md(q.stem)}</div>
-      ${qImage(q)}${dataTable(q.table)}
+      <div class="q-stem">${o.num ? `<span class="q-num">${o.num}.</span>` : ""}${stemHtml(q.stem)}</div>
+      ${qImage(q)}${dataTable(q.table, hlOn())}${tipsHtml(q, o.hideInsights)}
       ${q.type === "多選" && !reveal ? `<div class="small muted" style="margin-bottom:6px">多選題：可選一個或多個選項。</div>` : ""}
       <div class="opts" data-q="${esc(q.id)}">${q.options.map((op, i) => {
         const L = LETTERS[i];
         let cls = pickedSet.has(L) ? "sel" : "";
         if (reveal) cls = q.answer.includes(L) ? "right" : pickedSet.has(L) ? "wrong" : "";
         return `<button type="button" class="opt ${cls}" data-l="${L}" ${o.interactive ? "" : "disabled"} aria-pressed="${pickedSet.has(L)}">
-          <span class="lt">${L}</span><span>${md(op)}</span></button>`;
+          <span class="lt">${L}</span><span>${optHtml(op)}</span></button>`;
       }).join("")}</div>`;
   }
   function bindOptions(q, picked, interactive, onChange) {
@@ -714,7 +749,7 @@
       const picked = ex.answers[q.id] || [];
       const r = S ? grade(q, picked) : null;
       return `<div class="exam-q" id="eq-${n}">
-        ${questionHtml(q, picked, S ? q.answer : null, { num: n, interactive: !S })}
+        ${questionHtml(q, picked, S ? q.answer : null, { num: n, interactive: !S, hideInsights: !S })}
         ${S ? `<div class="small" style="margin-top:6px"><strong>得分 ${+(r * it.pts).toFixed(1)} / ${it.pts}</strong></div>${resultHtml(q, r)}` : ""}
       </div>`;
     };
@@ -725,12 +760,12 @@
     let mixedHtml = "";
     mxs.forEach((m) => {
       mixedHtml += `<div class="exam-q"><div class="q-head">${subjChip(m.subject)}${levelChip(m.level)}${codeChips(m.codes)}<span class="muted small">${esc(m.id)}</span></div>
-        <h3>${md(m.title.replace("混合題：", ""))}</h3><p>${md(m.intro)}</p>${qImage(m)}${dataTable(m.table)}
+        <h3>${md(m.title.replace("混合題：", ""))}</h3><p>${stemHtml(m.intro)}</p>${qImage(m)}${dataTable(m.table, hlOn())}${tipsHtml(m, !S)}
         ${m.parts.map((p, i) => {
           n++;
           const key = `${m.id}#${i}`, val = ex.mixedText[key] || "";
           const self = (ex.selfScore || {})[key];
-          return `<div class="mixed-part" id="eq-${n}"><div><span class="q-num">${n}.</span>${md(p.q)}<span class="muted">（${m.points[i]} 分）</span></div>
+          return `<div class="mixed-part" id="eq-${n}"><div><span class="q-num">${n}.</span>${stemHtml(p.q)}<span class="muted">（${m.points[i]} 分）</span></div>
             ${S ? `<div class="ref"><div><strong>你的作答：</strong>${val ? esc(val).replace(/\n/g, "<br>") : `<span class="muted">（未作答）</span>`}</div>
               <div style="margin-top:6px"><strong>參考答案：</strong>${md(p.a)}</div>
               <div style="margin-top:6px"><strong>評分規準：</strong>${md(p.rubric)}</div>
@@ -749,6 +784,7 @@
     app.innerHTML = `
       <div class="small"><a href="#/exam">模擬試題</a></div>
       <h1>${esc(ex.title)}</h1>
+      ${hlBar()}
       ${S ? `<div class="card"><div class="score-big">${+(auto + selfSum).toFixed(1)} <span class="muted" style="font-size:1rem">/ ${max}</span></div>
         <div class="muted">選擇題 ${+auto.toFixed(1)} 分${mixedTotal ? `＋混合題自評 ${selfSum} 分（共 ${mixedTotal} 分）` : ""}・用時 ${Math.round((ex.end - ex.start) / 60000)} 分鐘</div>
         ${submitStatusHtml(ex.submitId)}
@@ -853,6 +889,7 @@
     app.innerHTML = `
       <h1>錯題本</h1>
       <p class="muted">最近一次沒有全對的題目會自動加入；之後答對就會自動移出。也可以在刷題時按「收藏」。</p>
+      ${hlBar()}
       <div class="row" style="margin-bottom:14px">
         <button class="btn primary" id="redoWrong" ${wrongIds.length ? "" : "disabled"}>重做錯題（${wrongIds.length}）</button>
         <button class="btn" id="redoStar" ${starIds.length ? "" : "disabled"}>練習收藏題（${starIds.length}）</button>
