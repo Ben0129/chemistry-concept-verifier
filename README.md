@@ -82,7 +82,7 @@ google-apps-script/
 
 1. 編輯 `data/<科目>/questions/*.json` 或 `knowledge/*.json`（格式見下）。
 2. 檢查題庫：`python3 tools/check_bank.py`。ERROR 必須修正；WARN 逐條判斷（例如選修概念只要題幹已附規則即可保留）。
-3. 重新打包：`python3 tools/build_data.py`（網站讀的是 `assets/data.js`，不執行這一步網站不會更新）。
+3. 重新打包：`python3 tools/build_data.py`（網站讀的是 `assets/data.js`，不執行這一步網站不會更新）。這一步也會更新 `index.html` 裡 `assets/*.js`、`*.css` 的版本號（`?v=…`），讓學生的瀏覽器立刻載入新版；修改了 `assets/` 下的程式或樣式後也請執行一次。
 4. 修改了知識庫時，重新產生 PPT：`python3 tools/build_slides.py`（需要 `pip install python-pptx`；網站的投影片播放會自動更新，只有下載的 PPT 檔需要這一步）。`python3 tools/build_slides.py --check` 可檢查 PPT 是否與知識庫一致。
 5. （選用）瀏覽器測試：`node tools/smoke_test.js`、`node tools/test_slides.js`（需要 Playwright）。
 

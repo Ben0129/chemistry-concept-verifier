@@ -5,6 +5,7 @@
 同時做基本檢查：代碼是否存在於該科 curriculum.json、單元與題號是否全站唯一、題目所屬單元是否有知識庫。
 """
 import glob
+import hashlib
 import json
 import os
 import re
@@ -97,6 +98,26 @@ def main():
         n_m = sum(1 for q in s["questions"] for b in q["banks"] if b.get("mixed"))
         print(f"{s['name']}：{len(s['knowledge'])} 單元、{n_t} 主題；{n_q} 題選擇題、{n_m} 組混合題")
     print(f"→ {os.path.relpath(OUT, ROOT)}")
+    stamp_index()
+
+
+def stamp_index():
+    """在 index.html 的 assets/*.js、*.css 連結加上 ?v=內容雜湊，檔案一改網址就跟著變，
+    瀏覽器（以及 GitHub Pages 約 10 分鐘的快取）不會繼續用舊檔。"""
+    path = os.path.join(ROOT, "index.html")
+    with open(path, encoding="utf-8") as f:
+        html = f.read()
+
+    def repl(m):
+        with open(os.path.join(ROOT, "assets", m.group(1)), "rb") as af:
+            v = hashlib.sha1(af.read()).hexdigest()[:8]
+        return f'"assets/{m.group(1)}?v={v}"'
+
+    new = re.sub(r'"assets/([\w.-]+\.(?:js|css))(?:\?v=\w+)?"', repl, html)
+    if new != html:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(new)
+        print("→ index.html（更新資源版本號）")
 
 
 if __name__ == "__main__":
