@@ -30,6 +30,16 @@ const SHOTS = process.argv[2];
   for (const s of data.subjects) { await go(`#/kb?s=${s.id}`, `kb-${s.id}`); await go(`#/exam?s=${s.id}`); await go(`#/practice?s=${s.id}`); }
   for (const u of units) await go(`#/kb/${u.id}`, u.id === "phys3" ? "kb-unit" : null);
   for (const c of codes) await go(`#/code/${encodeURIComponent(c.code)}`);
+  // 名詞辭庫：各檢視方式、搜尋、每個名詞的頁面
+  if (data.glossary) {
+    await go("#/terms", "terms");
+    for (const v of ["index", "en", "check"]) await go(`#/terms?v=${v}`, `terms-${v}`);
+    for (const s of data.subjects) await go(`#/terms?s=${s.id}`);
+    await go("#/terms?q=莫耳");
+    for (const t of data.glossary.terms) await go(`#/terms/${encodeURIComponent(t.id)}`, t.id === "chem-mole" ? "term" : null);
+    const withQ = data.glossary.terms.find((t) => t.q.length);
+    if (withQ) { await go(`#/practice?terms=${withQ.id}`); await page.waitForSelector(".opt"); }
+  }
 
   const nQ = files.reduce((a, f) => a + f.banks.reduce((b, k) => b + k.questions.length, 0), 0);
   if (nQ) {
