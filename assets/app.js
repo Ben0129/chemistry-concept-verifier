@@ -1,6 +1,7 @@
 /* 學測自然科統整複習：單頁應用（不需框架、不需伺服器）
  * 資料來源：assets/data.js（由 tools/build_data.py 從 data/<科目>/*.json 產生）
  * 路由：#/  #/terms[?s=科目&v=toc|index|en|check&q=搜尋]  #/terms/<名詞id>
+ *       #/map[?s=科目&u=單元&f=中心名詞&c=s|m]  #/diagnose[?s=科目]
  *       #/kb[?s=科目&q=搜尋]  #/kb/<unit>[/<topic>]  #/slides/<unit>[/<第幾張>]  #/code/<code>
  *       #/practice[?s=|unit=|codes=|terms=|ids=]  #/practice/run
  *       #/exam[?s=]  #/exam/<unit>/<bankKey>  #/exam/run  #/review  #/stats
@@ -291,6 +292,7 @@
           <a class="btn primary" href="#/practice">開始刷題</a>
           <a class="btn" href="#/kb">讀知識庫</a>
           <a class="btn" href="#/terms">查名詞辭庫</a>
+          <a class="btn" href="#/diagnose">弱點診斷</a>
           <a class="btn" href="#/exam">做一份模擬試題</a>
         </div>
       </section>
@@ -722,7 +724,7 @@
       <p class="muted">${shown.length} 個專有名詞的標準寫法與定義，依科目、單元整理，像課本書末的索引。題目與知識庫的用詞以本辭庫為準；每個名詞都連到出處、相關概念與用到它的題目。索引中的「化 3-2」代表化學第 3 單元第 2 個主題。</p>
       <nav class="subj-tabs" aria-label="科目">${[{ id: "", name: "全部" }, ...SUBJECTS].map((x) =>
         `<a href="${url({ s: x.id })}" class="${x.id === sid ? "active" : ""}" ${x.color ? `style="--sc:${x.color}"` : ""}>${esc(x.name)}</a>`).join("")}</nav>
-      <nav class="gl-tabs" aria-label="檢視方式">${tabs.map(([k, n]) => `<a href="${url({ v: k })}" class="${!query && v === k ? "active" : ""}">${n}${k === "check" && GL.issues.length ? `<span class="badge">${GL.issues.length}</span>` : ""}</a>`).join("")}</nav>
+      <nav class="gl-tabs" aria-label="檢視方式">${tabs.map(([k, n]) => `<a href="${url({ v: k })}" class="${!query && v === k ? "active" : ""}">${n}${k === "check" && GL.issues.length ? `<span class="badge">${GL.issues.length}</span>` : ""}</a>`).join("")}<a href="#/map${sid ? "?s=" + sid : ""}">概念圖 ↗</a></nav>
       <div class="card"><input type="search" id="glSearch" placeholder="搜尋名詞、英文或定義（例如：莫耳、enzyme、科氏力）" value="${esc(query)}" aria-label="搜尋名詞辭庫"></div>
       ${body}`;
     app.querySelectorAll("[data-jump]").forEach((a) => a.addEventListener("click", (e) => {
@@ -760,6 +762,11 @@
     ].filter((r) => r[2].length);
     const qs = termQs(t), ms = termMixed(t), a = accuracyOf(qs);
     const mentioned = t.t.filter((tp) => !t.topics.includes(tp) && topicById[tp]);
+    const M = masteryNow();
+    let egoSet = CN.egoNodes(GRAPH, t.id, 2);
+    if (egoSet.size > 28) egoSet = CN.egoNodes(GRAPH, t.id, 1);
+    const ego = [...egoSet], egoFar = new Set(ego.filter((x) => x !== t.id && !GRAPH.neighbors(t.id).includes(x)));
+    const diag = CN.diagnose(GRAPH, M).find((it) => it.id === t.id);
     app.innerHTML = `
       <div class="small"><a href="#/terms">名詞辭庫</a> ／ <a href="#/terms?s=${s.id}">${esc(s.name)}</a>${home ? ` ／ <a href="#/kb/${home.unit.id}">${esc(home.unit.title)}</a>` : ""}</div>
       <h1 class="gl-title">${md(t.term)} <span class="gl-en">${esc(t.en)}</span></h1>
@@ -772,7 +779,10 @@
       <h2>出處</h2>
       <div class="card"><ul style="margin:0;padding-left:1.2em">${t.topics.filter((tp) => topicById[tp]).map((tp) => { const x = topicById[tp]; return `<li>${termRef(tp)} <a href="#/kb/${x.unit.id}/${tp}">${esc(unitLabel(x.unit))}：${esc(x.title)}</a></li>`; }).join("")}</ul>
         ${mentioned.length ? `<div class="small muted" style="margin-top:6px">也出現在：${mentioned.map((tp) => `<a href="#/kb/${topicById[tp].unit.id}/${tp}">${esc(topicById[tp].title)}</a>`).join("、")}</div>` : ""}</div>
-      ${rel.length ? `<h2>概念關係</h2><div class="card gl-rel">${rel.map(([n, hint, xs]) => `<div class="gl-relrow"><div class="gl-reln">${n}${hint ? `<div class="small muted">${hint}</div>` : ""}</div><div class="chips">${termChips(xs)}</div></div>`).join("")}</div>` : ""}
+      ${rel.length ? `<h2>概念關係</h2><div class="card gl-rel">${rel.map(([n, hint, xs]) => `<div class="gl-relrow"><div class="gl-reln">${n}${hint ? `<div class="small muted">${hint}</div>` : ""}</div><div class="chips">${termChips(xs)}</div></div>`).join("")}
+        ${ego.length > 1 ? `<div class="cmap-mini">${conceptSvg(ego, { width: 900, height: 380, center: t.id, color: "m", M, faded: egoFar })}</div>
+        <div class="row small"><span class="muted">顏色為你的掌握度；點名詞看關係。</span><span class="spacer"></span><a href="#/map?f=${encodeURIComponent(t.id)}&c=m">開啟完整概念圖 →</a></div>` : ""}</div>` : ""}
+      ${diag ? `<h2>我的掌握度</h2>${diagCard(diag, M)}` : M[t.id].done ? `<h2>我的掌握度</h2><div class="card">${lvChip(M[t.id])} <span class="small muted">做過 ${M[t.id].done} 題。</span></div>` : ""}
       <h2>用到這個名詞的題目</h2>
       <div class="card">
         <div class="row"><span class="muted small">${qs.length ? `選擇題 ${qs.length} 題，已作答 ${a.done} 題${a.done ? `，正確 ${a.correct} 題` : ""}` : "尚無選擇題"}${ms.length ? `；混合題 ${ms.length} 組` : ""}（依題幹、選項自動比對）</span><span class="spacer"></span>
@@ -780,6 +790,257 @@
         ${qs.length ? `<ul class="small gl-qlist">${qs.slice(0, 30).map((q) => { const st = store.attempts[q.id]; return `<li>${subjChip(q.subject)} ${levelChip(q.level)} ${shortStem(q.stem, 70)} <span class="muted">${esc(q.id)}${st ? (st.last === 1 ? "・✓" : "・✗") : ""}</span></li>`; }).join("")}${qs.length > 30 ? `<li class="muted">…另有 ${qs.length - 30} 題</li>` : ""}</ul>` : ""}
         ${ms.length ? `<div class="small" style="margin-top:6px">混合題：${ms.map((m) => `${esc(m.title || m.id)}（<a href="#/exam/${m.unitId}/${encodeURIComponent(m.bankKey)}">${esc(m.bankName)}卷</a>）`).join("、")}</div>` : ""}
       </div>`;
+    const svg = app.querySelector(".cmap");
+    if (svg) bindConceptSvg(svg, (id) => { if (id && id !== t.id) location.hash = `#/terms/${encodeURIComponent(id)}`; });
+  }
+
+  // ---------- 知識面（概念圖）與缺陷診斷：計算見 assets/concepts.js ----------
+  const CN = window.SciConcepts;
+  const GRAPH = CN.buildGraph(TERMS);
+  const LV_NAME = Object.fromEntries(CN.LEVELS.map((l) => [l.key, l.name]));
+  const EDGE_NAME = { prereq: "先備 → 延伸", broader: "下位 → 上位", contrast: "易混淆", related: "相關" };
+  const masteryNow = () => CN.mastery(TERMS, store.attempts);
+  const pctStr = (x) => (x === null || x === undefined ? "—" : Math.round(x * 100) + "%");
+  const lvChip = (m) => `<span class="lv-badge lv-${m.level}">${LV_NAME[m.level]}${m.done ? " " + pctStr(m.score) : ""}</span>`;
+  const primaryUnit = (t) => (topicById[t.topics[0]] ? topicById[t.topics[0]].unit : null);
+
+  // 畫一張概念圖（SVG）。ids：節點；opt：{ width, height, center, color: "m"|"s", M, faded:Set, groups }
+  function conceptSvg(ids, opt) {
+    const W = opt.width || 1000, H = opt.height || 680;
+    const set = new Set(ids);
+    const edges = GRAPH.edges.filter((e) => set.has(e.from) && set.has(e.to));
+    const dense = ids.length > 80;
+    const P = CN.layout(ids, edges, { width: W, height: H, center: opt.center, groups: opt.groups, groupCount: opt.groupCount, iterations: ids.length > 250 ? 160 : 300, spread: dense ? 1.05 : 0.75 });
+    const r = (t) => 5 + Math.min(9, Math.sqrt(t.q.length) * 1.6);
+    const fill = (t) => opt.color === "m" ? `var(--m-${opt.M[t.id].level})` : subjectById[t.subject].color;
+    const line = (e) => {
+      // 先備與上位畫成箭頭：由基礎指向延伸（prereq：B → A），由下位指向上位
+      const [a, b] = e.type === "prereq" ? [e.to, e.from] : [e.from, e.to];
+      const p = P[a], q = P[b], tq = termById[b];
+      const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, rr = r(tq) + 3;
+      const x2 = q.x - (dx / d) * rr, y2 = q.y - (dy / d) * rr;
+      const arrow = e.type === "prereq" || e.type === "broader";
+      return `<line class="ce ce-${e.type}" data-a="${a}" data-b="${b}" x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"${arrow ? ` marker-end="url(#ar-${e.type})"` : ""}/>`;
+    };
+    const node = (id) => {
+      const t = termById[id], p = P[id];
+      const cls = ["cn", opt.faded && opt.faded.has(id) ? "faded" : "", id === opt.center ? "center" : "", t.q.length >= 6 || GRAPH.neighbors(id).length >= 6 ? "hub" : ""].join(" ");
+      const tip = `${plain(t.term)}：${plain(t.def)}${opt.M ? `（${LV_NAME[opt.M[id].level]}${opt.M[id].done ? " " + pctStr(opt.M[id].score) : ""}）` : ""}`;
+      return `<g class="${cls}" data-id="${id}" transform="translate(${p.x.toFixed(1)},${p.y.toFixed(1)})" tabindex="0" role="button" aria-label="${esc(plain(t.term))}">
+        <title>${esc(tip)}</title><circle r="${r(t).toFixed(1)}" style="fill:${fill(t)}"/><text y="${(r(t) + 12).toFixed(1)}">${esc(plain(t.term))}</text></g>`;
+    };
+    return `<svg class="cmap${dense ? " dense" : ""}" viewBox="0 0 ${W} ${H}" data-w="${W}" data-h="${H}" preserveAspectRatio="xMidYMid meet">
+      <defs>${["prereq", "broader"].map((k) => `<marker id="ar-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ar-${k}"/></marker>`).join("")}</defs>
+      <g class="cmap-vp">${edges.map(line).join("")}${ids.map(node).join("")}</g></svg>`;
+  }
+  // 互動：滾輪縮放、拖曳平移、點節點選取（onSelect）
+  function bindConceptSvg(svg, onSelect) {
+    if (!svg) return;
+    const W = +svg.dataset.w, H = +svg.dataset.h;
+    let vb = { x: 0, y: 0, w: W, h: H };
+    const apply = () => svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+    svg.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const rect = svg.getBoundingClientRect();
+      const mx = vb.x + ((e.clientX - rect.left) / rect.width) * vb.w, my = vb.y + ((e.clientY - rect.top) / rect.height) * vb.h;
+      const k = e.deltaY > 0 ? 1.15 : 1 / 1.15;
+      const nw = Math.min(W * 2, Math.max(W / 8, vb.w * k)), nh = nw * (H / W);
+      vb = { x: mx - (mx - vb.x) * (nw / vb.w), y: my - (my - vb.y) * (nh / vb.h), w: nw, h: nh };
+      svg.classList.toggle("zoomed", vb.w < W * 0.6);
+      apply();
+    }, { passive: false });
+    let drag = null, moved = false;
+    svg.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, vb: { ...vb } }; moved = false; });
+    window.addEventListener("pointerup", () => (drag = null), { once: false });
+    svg.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const rect = svg.getBoundingClientRect();
+      const dx = ((e.clientX - drag.x) / rect.width) * vb.w, dy = ((e.clientY - drag.y) / rect.height) * vb.h;
+      if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 4) moved = true;
+      if (moved) { vb = { ...vb, x: drag.vb.x - dx, y: drag.vb.y - dy }; apply(); }
+    });
+    const select = (g) => {
+      const id = g.dataset.id;
+      const nb = new Set([id, ...GRAPH.neighbors(id)]);
+      svg.classList.add("has-sel");
+      svg.querySelectorAll(".cn").forEach((n) => { n.classList.toggle("sel", n.dataset.id === id); n.classList.toggle("nb", nb.has(n.dataset.id)); });
+      svg.querySelectorAll(".ce").forEach((l) => l.classList.toggle("nb", l.dataset.a === id || l.dataset.b === id));
+      if (onSelect) onSelect(id);
+    };
+    svg.addEventListener("click", (e) => {
+      if (moved) return;
+      const g = e.target.closest(".cn");
+      if (g) select(g);
+      else { svg.classList.remove("has-sel"); svg.querySelectorAll(".sel,.nb").forEach((x) => x.classList.remove("sel", "nb")); if (onSelect) onSelect(null); }
+    });
+    svg.addEventListener("keydown", (e) => { const g = e.target.closest && e.target.closest(".cn"); if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); select(g); } });
+    return { select: (id) => { const g = svg.querySelector(`.cn[data-id="${CSS.escape(id)}"]`); if (g) select(g); } };
+  }
+  const mapLegend = (color) => `<div class="cmap-legend small">
+      ${color === "m" ? CN.LEVELS.map((l) => `<span><i class="dot" style="background:var(--m-${l.key})"></i>${l.name}</span>`).join("")
+        : SUBJECTS.map((s) => `<span><i class="dot" style="background:${s.color}"></i>${esc(s.name)}</span>`).join("")}
+      <span class="sep"></span>${["prereq", "broader", "contrast", "related"].map((k) => `<span><svg width="30" height="10"><line class="ce ce-${k}" x1="2" y1="5" x2="28" y2="5"/></svg>${EDGE_NAME[k]}</span>`).join("")}
+      <span class="muted">節點越大＝題目越多；滾輪縮放、拖曳移動、點名詞看關係；名詞多時只顯示主要名詞的名稱，放大後顯示全部</span></div>`;
+  function mapInfoHtml(id, M) {
+    if (!id) return `<div class="muted small">點圖上的名詞，可以看到定義、掌握度與相連的概念。</div>`;
+    const t = termById[id], m = M[id];
+    const group = (type, dir) => GRAPH.edges.filter((e) => e.type === type && (dir === "out" ? e.from === id : e.to === id)).map((e) => termById[dir === "out" ? e.to : e.from]);
+    const sym = (type) => GRAPH.edges.filter((e) => e.type === type && (e.from === id || e.to === id)).map((e) => termById[e.from === id ? e.to : e.from]);
+    const rows = [["先備概念", group("prereq", "out")], ["延伸概念", group("prereq", "in")], ["上位概念", group("broader", "out")], ["下位概念", group("broader", "in")], ["易混淆", sym("contrast")], ["相關", sym("related")]].filter((r) => r[1].length);
+    return `<div class="row"><strong style="font-size:1.1rem">${md(t.term)}</strong><span class="gl-en">${esc(t.en)}</span>${subjChip(t.subject)}${lvChip(m)}</div>
+      <div style="margin:6px 0">${md(t.def)}</div>
+      ${rows.map(([n, xs]) => `<div class="small"><span class="muted">${n}：</span>${xs.map((x) => `<a href="#" data-pick="${x.id}">${md(x.term)}</a>`).join("、")}</div>`).join("")}
+      <div class="row" style="margin-top:8px"><a class="btn sm" href="#/terms/${encodeURIComponent(id)}">名詞頁</a>
+        <a class="btn sm" href="#/map?f=${encodeURIComponent(id)}${m.done || true ? "&c=" + (mapState.color || "s") : ""}">以它為中心</a>
+        ${t.q.length ? `<a class="btn sm primary" href="#/practice?terms=${encodeURIComponent(id)}">練習 ${t.q.length} 題</a>` : ""}
+        <span class="muted small">${m.done ? `做過 ${m.done}/${m.total} 題` : t.q.length ? `${t.q.length} 題，尚未作答` : "尚無題目"}</span></div>`;
+  }
+  const mapState = {};
+  function viewMap(params) {
+    const color = params.c === "m" ? "m" : "s";
+    mapState.color = color;
+    const M = masteryNow();
+    const focus = termById[params.f] ? params.f : "";
+    const sid = subjectById[params.s] ? params.s : focus ? "" : "chem";
+    const uid = unitById[params.u] && (!sid || unitById[params.u].subject === sid) ? params.u : "";
+    let ids, faded = new Set(), groups = null, groupCount = 0, title;
+    if (focus) {
+      let hops = 2, set = CN.egoNodes(GRAPH, focus, hops);
+      if (set.size > 70) set = CN.egoNodes(GRAPH, focus, (hops = 1));
+      ids = [...set];
+      ids.forEach((id) => { if (!GRAPH.neighbors(focus).includes(id) && id !== focus) faded.add(id); });
+      title = `以「${plain(termById[focus].term)}」為中心（${hops} 步以內，${ids.length} 個名詞）`;
+    } else if (uid) {
+      const own = TERMS.filter((t) => t.topics[0] && topicById[t.topics[0]] && topicById[t.topics[0]].unit.id === uid).map((t) => t.id);
+      const set = new Set(own);
+      own.forEach((id) => GRAPH.neighbors(id).forEach((n) => { if (!set.has(n)) { set.add(n); faded.add(n); } }));
+      ids = [...set];
+      title = `${unitLabel(unitById[uid])}：${own.length} 個名詞，另有 ${faded.size} 個相連的其他單元名詞（淡色）`;
+    } else {
+      ids = TERMS.filter((t) => !sid || t.subject === sid).map((t) => t.id);
+      const us = sid ? unitsOf(sid) : units;
+      const gi = Object.fromEntries(us.map((u, i) => [u.id, i]));
+      groups = {};
+      ids.forEach((id) => { const u = primaryUnit(termById[id]); if (u && gi[u.id] !== undefined) groups[id] = gi[u.id]; });
+      groupCount = us.length;
+      title = `${sid ? subjectById[sid].name : "全部科目"}：${ids.length} 個名詞`;
+    }
+    const url = (o) => { const p = { s: sid, u: uid, f: focus, c: color, ...o }; return "#/map?" + ["s", "u", "f", "c"].filter((k) => p[k]).map((k) => `${k}=${encodeURIComponent(p[k])}`).join("&"); };
+    const big = ids.length > 120;
+    app.innerHTML = `
+      <h1>概念圖</h1>
+      <p class="muted">名詞辭庫中的概念與它們的關係：先備、上位／下位、易混淆、相關。切換成「依掌握度著色」可以看出哪一塊觀念還不熟。</p>
+      <nav class="subj-tabs" aria-label="科目">${[{ id: "", name: "全部" }, ...SUBJECTS].map((x) =>
+        `<a href="${url({ s: x.id, u: "", f: "" })}" class="${!focus && x.id === sid ? "active" : ""}" ${x.color ? `style="--sc:${x.color}"` : ""}>${esc(x.name)}</a>`).join("")}</nav>
+      <div class="row cmap-tools">
+        ${sid && !focus ? `<select id="mapUnit" aria-label="單元"><option value="">整科</option>${unitsOf(sid).map((u) => `<option value="${u.id}" ${u.id === uid ? "selected" : ""}>第 ${u.order} 單元 ${esc(u.title)}</option>`).join("")}</select>` : ""}
+        <span class="gl-tabs" style="border:0;margin:0"><a href="${url({ c: "s" })}" class="${color === "s" ? "active" : ""}">依科目著色</a><a href="${url({ c: "m" })}" class="${color === "m" ? "active" : ""}">依掌握度著色</a></span>
+        <input type="search" id="mapFind" list="mapTerms" placeholder="找名詞…" aria-label="在圖中找名詞" style="max-width:220px">
+        <datalist id="mapTerms">${ids.map((id) => `<option value="${esc(plain(termById[id].term))}">`).join("")}</datalist>
+        ${focus ? `<a class="btn sm" href="${url({ f: "", s: termById[focus].subject })}">回到整科</a>` : ""}
+      </div>
+      <div class="small muted" style="margin:4px 0">${esc(title)}${big ? "。名詞很多時，建議選一個單元或點名詞「以它為中心」。" : ""}</div>
+      ${mapLegend(color)}
+      <div class="card cmap-wrap ${big ? "big" : ""}">${conceptSvg(ids, { width: big ? 1400 : 1000, height: big ? 1000 : 680, center: focus, color, M, faded, groups, groupCount })}</div>
+      <div class="card" id="mapInfo">${mapInfoHtml(focus || null, M)}</div>`;
+    const info = document.getElementById("mapInfo");
+    const ctl = bindConceptSvg(app.querySelector(".cmap"), (id) => { info.innerHTML = mapInfoHtml(id, M); });
+    info.addEventListener("click", (e) => { const a = e.target.closest("[data-pick]"); if (a) { e.preventDefault(); ctl.select(a.dataset.pick); } });
+    if (focus) ctl.select(focus);
+    const us = document.getElementById("mapUnit");
+    if (us) us.addEventListener("change", () => (location.hash = url({ u: us.value })));
+    const find = document.getElementById("mapFind");
+    find.addEventListener("change", () => {
+      const t = ids.map((id) => termById[id]).find((x) => plain(x.term) === find.value.trim());
+      if (t) ctl.select(t.id);
+    });
+  }
+
+  // ---------- 弱點診斷 ----------
+  function diagCard(it, M) {
+    const t = termById[it.id];
+    const chip = (x) => `<a class="chip term" href="#/terms/${encodeURIComponent(x.id)}" title="${esc(plain(termById[x.id].def))}">${md(termById[x.id].term)} <span class="lv-${M[x.id].level}-txt">${M[x.id].done ? pctStr(M[x.id].score) : "未作答"}</span></a>`;
+    const via = (r) => (r.via.length ? `<span class="muted small">（經由 ${r.via.map((v) => plain(termById[v].term)).join(" → ")}）</span>` : "");
+    const rootIds = it.roots.map((r) => r.id).concat(it.untested.map((r) => r.id)).filter((id) => termById[id].q.length);
+    let verdict;
+    if (it.roots.length) verdict = `先備觀念也不熟：問題可能不在「${plain(t.term)}」本身，而是更基礎的觀念。建議<strong>先補先備，再回來練</strong>。`;
+    else if (it.untested.length) verdict = `先備觀念還沒做過題目，無法確定是不是基礎沒打好。建議先做先備觀念的題目確認。`;
+    else if (it.solid.length) verdict = `先備觀念都已掌握，問題在「${plain(t.term)}」本身：重讀定義與常見迷思，再練相關題目。`;
+    else verdict = `重讀定義與知識庫中的常見迷思，再練相關題目。`;
+    return `<div class="card diag-card">
+      <div class="row"><a href="#/terms/${encodeURIComponent(t.id)}" class="diag-term">${md(t.term)}</a>${subjChip(t.subject)}${lvChip(M[t.id])}
+        <span class="muted small">做過 ${it.done} 題、沒有全對 ${it.wrong.length} 題${it.impact ? `・有 ${it.impact} 個概念以它為基礎` : ""}${it.rootOf ? `・是另外 ${it.rootOf} 個弱點的先備` : ""}</span></div>
+      <div class="bar"><span style="width:${Math.round(it.score * 100)}%;background:var(--m-${M[t.id].level})"></span></div>
+      <div class="small">${verdict}</div>
+      ${it.roots.length ? `<div class="diag-row"><span class="diag-lbl">根本缺口</span><div>${it.roots.map((r) => chip(r) + via(r)).join(" ")}</div></div>` : ""}
+      ${it.untested.length ? `<div class="diag-row"><span class="diag-lbl">未檢驗的先備</span><div class="chips">${it.untested.map(chip).join("")}</div></div>` : ""}
+      ${it.solid.length && !it.roots.length ? `<div class="diag-row"><span class="diag-lbl">已掌握的先備</span><div class="chips">${it.solid.map(chip).join("")}</div></div>` : ""}
+      ${it.confusions.length ? `<div class="diag-row"><span class="diag-lbl">可能混淆</span><div>${it.confusions.map((c) => chip({ id: c })).join(" ")} <span class="small muted">易混淆的概念也答不好，建議對照兩者的定義。</span></div></div>` : ""}
+      <div class="row" style="margin-top:8px">
+        ${rootIds.length ? `<a class="btn sm primary" href="#/practice?terms=${rootIds.map(encodeURIComponent).join(",")}">先練先備觀念</a>` : ""}
+        <a class="btn sm ${rootIds.length ? "" : "primary"}" href="#/practice?terms=${encodeURIComponent(t.id)}">練「${esc(plain(t.term))}」</a>
+        ${it.confusions.length ? `<a class="btn sm" href="#/practice?terms=${[t.id, ...it.confusions].map(encodeURIComponent).join(",")}">混合練習對照</a>` : ""}
+        <a class="btn sm" href="#/map?f=${encodeURIComponent(t.id)}&c=m">概念圖</a>
+        ${topicById[t.topics[0]] ? `<a class="btn sm" href="#/kb/${topicById[t.topics[0]].unit.id}/${t.topics[0]}">讀知識庫</a>` : ""}
+      </div></div>`;
+  }
+  function viewDiagnose(params) {
+    const sid = subjectById[params.s] ? params.s : "";
+    const M = masteryNow();
+    const inSub = (id) => !sid || termById[id].subject === sid;
+    const items = CN.diagnose(GRAPH, M).filter((it) => inSub(it.id));
+    const practiced = TERMS.filter((t) => inSub(t.id) && M[t.id].done);
+    const count = (k) => TERMS.filter((t) => inSub(t.id) && M[t.id].level === k).length;
+    const totalTerms = TERMS.filter((t) => inSub(t.id) && t.q.length).length;
+    const plan = CN.studyPlan(items, 5).filter((p) => termById[p.id].q.length);
+    const byUnit = (sid ? unitsOf(sid) : units).map((u) => {
+      const ts = TERMS.filter((t) => primaryUnit(t) === u && M[t.id].done);
+      const avg = ts.length ? ts.reduce((a, t) => a + M[t.id].score, 0) / ts.length : null;
+      return { u, n: ts.length, avg, weak: ts.filter((t) => M[t.id].level === "weak").length };
+    }).filter((x) => x.n);
+    const tabs = `<nav class="subj-tabs" aria-label="科目">${[{ id: "", name: "全部" }, ...SUBJECTS].map((x) =>
+      `<a href="#/diagnose${x.id ? "?s=" + x.id : ""}" class="${x.id === sid ? "active" : ""}" ${x.color ? `style="--sc:${x.color}"` : ""}>${esc(x.name)}</a>`).join("")}</nav>`;
+    const head = `<h1>弱點診斷</h1>
+      <p class="muted">把你做過的題目對應到名詞辭庫，算出每個名詞的掌握度；答不好的名詞，再沿著「先備概念」往回找，判斷是本身沒弄懂、基礎沒打好，還是和相似概念搞混。題目越多，診斷越準。</p>${tabs}`;
+    if (!practiced.length) {
+      app.innerHTML = head + `<div class="empty card">還沒有作答紀錄。先去<a href="#/practice">刷題</a>或做一份<a href="#/exam">模擬試題</a>，回來就能看到診斷。</div>`;
+      return;
+    }
+    app.innerHTML = head + `
+      <div class="stat-row">
+        <div class="stat"><div class="num">${practiced.length}<span class="small muted"> / ${totalTerms}</span></div><div class="lbl">做過題目的名詞</div></div>
+        <div class="stat"><div class="num" style="color:var(--m-weak)">${count("weak")}</div><div class="lbl">待加強（＜60%）</div></div>
+        <div class="stat"><div class="num" style="color:var(--m-fair)">${count("fair")}</div><div class="lbl">尚可（60～85%）</div></div>
+        <div class="stat"><div class="num" style="color:var(--m-good)">${count("good")}</div><div class="lbl">熟練（≥85%）</div></div>
+      </div>
+      <div class="row" style="margin-bottom:10px"><a class="btn" href="#/map?${sid ? "s=" + sid + "&" : ""}c=m">在概念圖上看掌握度</a>
+        ${plan.length ? `<a class="btn primary" href="#/practice?terms=${plan.map((p) => encodeURIComponent(p.id)).join(",")}">依建議順序練習</a>` : ""}</div>
+      ${plan.length ? `<h2>建議練習順序</h2><div class="card"><ol class="diag-plan">${plan.map((p) => `<li>${termLink(termById[p.id])} ${lvChip(M[p.id])}
+        <span class="small muted">${p.why.type === "root" ? `「${esc(plain(termById[p.why.of].term))}」的先備觀念` : "本身待加強"}</span></li>`).join("")}</ol>
+        <div class="small muted">先補最基礎的觀念，再練以它為基礎的名詞。</div></div>` : ""}
+      <h2>優先補強（${items.length}）</h2>
+      ${items.length ? items.slice(0, 12).map((it) => diagCard(it, M)).join("") + (items.length > 12 ? `<details class="card"><summary>其他 ${items.length - 12} 個待加強名詞</summary>${items.slice(12).map((it) => diagCard(it, M)).join("")}</details>` : "")
+        : `<div class="empty card">目前沒有待加強的名詞，做得很好！可以挑「尚可」的名詞再練，或嘗試難卷。</div>`}
+      <h2>各單元掌握度</h2>
+      <div class="card">${byUnit.map((x) => `<div class="hbar"><span>${esc(unitLabel(x.u))}</span>
+        <div class="bar" style="margin:0"><span style="width:${Math.round(x.avg * 100)}%;background:var(--m-${CN.levelOf(x.avg)})"></span></div>
+        <span class="small">${pctStr(x.avg)}${x.weak ? `・<a href="#/map?u=${x.u.id}&s=${x.u.subject}&c=m">${x.weak} 弱</a>` : ""}</span></div>`).join("")}
+        <div class="small muted">各單元做過題目的名詞的平均掌握度。</div></div>`;
+  }
+  // 練習結果頁：本次答錯題目相關的名詞診斷（最多 3 個）
+  function sessionDiagHtml(wrongIds) {
+    if (!wrongIds.length) return "";
+    const M = masteryNow();
+    const touched = new Set(wrongIds.flatMap((id) => (termsOfQ[id] || []).map((t) => t.id)));
+    const items = CN.diagnose(GRAPH, M).filter((it) => touched.has(it.id)).slice(0, 3);
+    if (!items.length) return "";
+    return `<h3 style="margin-top:14px">名詞診斷</h3><ul class="small">${items.map((it) => {
+      const t = termById[it.id];
+      const why = it.roots.length ? `先備觀念「${it.roots.map((r) => plain(termById[r.id].term)).join("、")}」也不熟，建議先補` :
+        it.confusions.length ? `可能和「${it.confusions.map((c) => plain(termById[c].term)).join("、")}」搞混` :
+        it.untested.length ? `先備觀念「${it.untested.filter((r) => r.depth === 1).concat(it.untested).filter((r, i, a) => a.indexOf(r) === i).slice(0, 3).map((r) => plain(termById[r.id].term)).join("、")}」還沒做過題目，建議先確認` : "先備觀念已掌握，重讀定義後再練";
+      return `<li>${termLink(t)} ${lvChip(M[t.id])}：${esc(why)}</li>`;
+    }).join("")}</ul><a class="small" href="#/diagnose">看完整弱點診斷 →</a>`;
   }
 
   // ---------- 刷題 ----------
@@ -984,6 +1245,7 @@
         <div class="score-big">${pct(got, ids.length)}%</div>
         <div class="muted">${esc(s.title)}・共 ${ids.length} 題，全對 ${ids.length - wrong.length} 題</div>
         ${submitStatusHtml(s.submitId)}
+        ${sessionDiagHtml(wrong)}
         ${weak.length ? `<h3 style="margin-top:14px">建議複習</h3><ul>${weak.map(([c, n]) => `<li>${codeInfo[c] ? subjChip(codeInfo[c].subject) : ""} <a href="#/code/${encodeURIComponent(c)}">${c}</a>：${md(codeInfo[c] ? codeInfo[c].text : "")}（錯 ${n} 題）</li>`).join("")}</ul>` : ""}
         <div class="row" style="margin-top:12px">
           ${wrong.length ? `<button class="btn primary" id="redo">重做這次的錯題（${wrong.length}）</button>` : ""}
@@ -1268,6 +1530,7 @@
       <div class="val">${a.done ? pct(a.correct, a.done) + "%" : "—"}<span class="small">（${a.done}/${a.total}）</span></div></div>`;
     app.innerHTML = `
       <h1>學習紀錄</h1>
+      <div class="card notice row"><span>想知道卡在哪個觀念？「弱點診斷」會依名詞找出先備缺口與容易混淆的概念。</span><span class="spacer"></span><a class="btn sm primary" href="#/diagnose">弱點診斷</a><a class="btn sm" href="#/map?c=m">概念圖</a></div>
       <div class="stat-row">
         <div class="stat"><div class="num">${acc.done} / ${acc.total}</div><div class="lbl">已作答題數</div></div>
         <div class="stat"><div class="num">${acc.done ? pct(acc.correct, acc.done) + "%" : "—"}</div><div class="lbl">正確率（以最近一次作答計）</div></div>
@@ -1328,7 +1591,7 @@
     const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
     const params = parseQuery(qs);
     clearInterval(timerHandle);
-    document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === (parts[0] === "code" || parts[0] === "slides" ? "kb" : parts[0])));
+    document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === (parts[0] === "code" || parts[0] === "slides" ? "kb" : parts[0] === "map" ? "terms" : parts[0])));
     document.getElementById("nav").classList.remove("open");
     const keepScroll = parts[0] === "kb" && parts[2];
     deckState = null;
@@ -1339,6 +1602,8 @@
       case "kb": parts[1] ? viewKbUnit(parts[1], parts[2]) : viewKbIndex(params); break;
       case "code": viewCode(parts[1]); break;
       case "terms": parts[1] ? viewTerm(parts[1]) : viewTerms(params); break;
+      case "map": viewMap(params); break;
+      case "diagnose": viewDiagnose(params); break;
       case "slides": viewSlides(parts[1], parts[2]); break;
       case "practice": parts[1] === "run" ? viewPracticeRun() : viewPracticeSetup(params); break;
       case "exam":
@@ -1351,7 +1616,7 @@
       case "me": viewMe(); break;
       default: notFound();
     }
-    const titles = { terms: "名詞辭庫", kb: "知識庫", slides: "投影片", code: "學習內容", practice: "刷題練習", exam: "模擬試題", review: "錯題本", stats: "學習紀錄", me: "我的資料" };
+    const titles = { map: "概念圖", diagnose: "弱點診斷", terms: "名詞辭庫", kb: "知識庫", slides: "投影片", code: "學習內容", practice: "刷題練習", exam: "模擬試題", review: "錯題本", stats: "學習紀錄", me: "我的資料" };
     document.title = (titles[parts[0]] ? titles[parts[0]] + "｜" : "") + D.title;
     if (!keepScroll) window.scrollTo(0, 0);
   }
