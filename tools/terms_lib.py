@@ -84,6 +84,22 @@ def validate(terms, topic_ids, allow):
         for a in t.get("avoid", []):
             if plain(a) in standard:
                 errors.append(f"名詞 {t['id']}: 不建議用詞「{a}」同時是 {standard[plain(a)]} 的標準寫法或同義詞")
+    # 先備（prereq）與上位（broader）關係不可形成循環，否則診斷時會無限追溯
+    for key in ("prereq", "broader"):
+        state = {}
+
+        def visit(i, path):
+            state[i] = 1
+            for r in ids[i].get(key, []) if i in ids else []:
+                if state.get(r) == 1:
+                    errors.append(f"{key} 形成循環：{' → '.join(path + [r])}")
+                elif r in ids and not state.get(r):
+                    visit(r, path + [r])
+            state[i] = 2
+
+        for i in ids:
+            if not state.get(i):
+                visit(i, [i])
     # 同一科內標準用詞不可重複（不同科可以同名，例如物理與化學的「週期」）
     seen = {}
     for t in terms:

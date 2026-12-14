@@ -393,3 +393,50 @@ body.presenting #app { max-width: none; padding: 0; margin: 0; }
   .gl-refs { margin-left: 0; }
   .gl-relrow { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* 概念圖與弱點診斷 */
+:root { --m-none: #b3bcc8; --m-weak: #d64532; --m-fair: #e0a100; --m-good: #23955a; }
+@media (prefers-color-scheme: dark) { :root { --m-none: #5d6878; --m-weak: #ff7b6e; --m-fair: #f2c14e; --m-good: #4cc38a; } }
+.cmap-tools { margin: 0 0 6px; }
+.cmap-tools select { max-width: 280px; }
+.cmap-wrap { padding: 4px; overflow: hidden; }
+.cmap { width: 100%; height: auto; display: block; touch-action: none; cursor: grab; user-select: none; }
+.cmap-wrap.big .cmap { min-height: 560px; }
+.cmap .cn circle { stroke: var(--surface); stroke-width: 1.5; }
+.cmap .cn text { font-size: 11px; text-anchor: middle; fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; pointer-events: none; }
+.cmap .cn { cursor: pointer; }
+.cmap .cn.faded { opacity: .45; }
+.cmap .cn.center circle, .cmap .cn.sel circle { stroke: var(--text); stroke-width: 2.5; }
+.cmap .cn.center text, .cmap .cn.sel text { font-weight: 700; font-size: 13px; }
+.cmap .cn:focus { outline: none; }
+.cmap .cn:focus circle { stroke: var(--accent); stroke-width: 3; }
+.ce { stroke-width: 1.3; fill: none; }
+.ce-prereq { stroke: #3d7be0; }
+.ce-broader { stroke: #7a8696; }
+.ce-contrast { stroke: #d64532; stroke-dasharray: 4 3; }
+.ce-related { stroke: #b9c2cd; stroke-width: 1; }
+.ar-prereq { fill: #3d7be0; }
+.ar-broader { fill: #7a8696; }
+.cmap.has-sel .cn:not(.nb) { opacity: .18; }
+.cmap.has-sel .ce:not(.nb) { opacity: .08; }
+.cmap.has-sel .ce.nb { stroke-width: 2.2; }
+.cmap-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin: 4px 0 8px; }
+.cmap-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.cmap-legend .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.cmap-legend .sep { width: 1px; height: 14px; background: var(--border); }
+.cmap-mini { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 6px; }
+.lv-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .8rem; font-weight: 600; color: #fff; white-space: nowrap; }
+.lv-badge.lv-none { background: var(--m-none); }
+.lv-badge.lv-weak { background: var(--m-weak); }
+.lv-badge.lv-fair { background: var(--m-fair); color: #222; }
+.lv-badge.lv-good { background: var(--m-good); }
+.lv-none-txt { color: var(--muted); } .lv-weak-txt { color: var(--m-weak); } .lv-fair-txt { color: var(--m-fair); } .lv-good-txt { color: var(--m-good); }
+.diag-card .diag-term { font-weight: 700; font-size: 1.1rem; }
+.diag-card .bar { margin: 8px 0; }
+.diag-card .bar span { display: block; height: 100%; }
+.diag-row { display: grid; grid-template-columns: 7.5em 1fr; gap: 8px; margin-top: 6px; align-items: baseline; font-size: .92rem; }
+.diag-lbl { font-weight: 600; color: var(--muted); }
+.diag-plan { margin: 0; padding-left: 1.4em; }
+.diag-plan li { margin: 4px 0; }
+@media (max-width: 640px) { .diag-row { grid-template-columns: 1fr; gap: 2px; } }
+.cmap.dense:not(.zoomed) .cn:not(.hub):not(.sel):not(.nb):not(.center) text { display: none; }
