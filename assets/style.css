@@ -349,3 +349,94 @@ body.presenting #app { max-width: none; padding: 0; margin: 0; }
   body { background: #fff; }
   .card { box-shadow: none; border: 0; }
 }
+
+/* 名詞辭庫 */
+.gl-tabs { display: flex; gap: 0; flex-wrap: wrap; margin: 0 0 12px; border-bottom: 1px solid var(--border); }
+.gl-tabs a { padding: 6px 14px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: .94rem; }
+.gl-tabs a:hover { text-decoration: none; color: var(--text); }
+.gl-tabs a.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.gl-tabs .badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--warn-soft); color: var(--text); font-size: .78rem; }
+.gl-unit h3 { margin: 0 0 6px; }
+.gl-topic { margin-top: 10px; }
+.gl-topic h4 { margin: 8px 0 2px; font-size: .95rem; border-bottom: 1px dashed var(--border); padding-bottom: 3px; }
+.gl-row { padding: 6px 0 6px 2px; border-bottom: 1px solid var(--surface-2); }
+.gl-row:last-child { border-bottom: 0; }
+.gl-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.gl-head > a:first-child { font-weight: 700; }
+.gl-en { color: var(--muted); font-size: .88rem; font-style: italic; font-weight: 400; }
+.gl-sym { font-size: .85rem; color: var(--muted); }
+.gl-def { font-size: .93rem; margin-top: 2px; }
+.gl-refs { margin-left: auto; display: inline-flex; gap: 6px; font-size: .8rem; font-variant-numeric: tabular-nums; }
+.gl-ref { color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
+.gl-ref:hover { color: var(--accent); border-color: var(--accent); text-decoration: none; }
+.gl-also { margin-top: 4px; }
+.gl-index { columns: 2 320px; column-gap: 28px; }
+.gl-group { break-inside: avoid; display: grid; grid-template-columns: 2.2em 1fr; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--surface-2); }
+.gl-letter { font-weight: 800; font-size: 1.05rem; color: var(--accent); }
+.gl-ientry { display: flex; align-items: baseline; gap: 6px; padding: 1px 0; }
+.gl-subj { font-size: .72rem; color: var(--sc); border: 1px solid var(--sc); border-radius: 4px; padding: 0 3px; }
+.gl-az { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 10px; }
+.gl-az a { padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; font-weight: 600; }
+.gl-avoid { color: var(--bad, #b42318); text-decoration: line-through; text-decoration-thickness: 1px; }
+.gl-title .gl-en { font-size: 1.05rem; margin-left: 6px; }
+.gl-defcard { border-left: 5px solid var(--accent); }
+.gl-deflabel { font-size: .8rem; color: var(--muted); letter-spacing: .1em; }
+.gl-defbig { font-size: 1.08rem; margin-top: 4px; }
+.gl-rel { display: grid; gap: 8px; }
+.gl-relrow { display: grid; grid-template-columns: 9em 1fr; gap: 10px; align-items: start; }
+.gl-reln { font-weight: 600; }
+.gl-qlist { margin: 8px 0 0; padding-left: 1.2em; }
+.gl-qlist li { margin: 3px 0; }
+.gl-intopic { margin: 8px 0; }
+.chip.term { color: var(--text); }
+@media (max-width: 640px) {
+  .gl-refs { margin-left: 0; }
+  .gl-relrow { grid-template-columns: 1fr; gap: 2px; }
+}
+
+/* 概念圖與弱點診斷 */
+:root { --m-none: #b3bcc8; --m-weak: #d64532; --m-fair: #e0a100; --m-good: #23955a; }
+@media (prefers-color-scheme: dark) { :root { --m-none: #5d6878; --m-weak: #ff7b6e; --m-fair: #f2c14e; --m-good: #4cc38a; } }
+.cmap-tools { margin: 0 0 6px; }
+.cmap-tools select { max-width: 280px; }
+.cmap-wrap { padding: 4px; overflow: hidden; }
+.cmap { width: 100%; height: auto; display: block; touch-action: none; cursor: grab; user-select: none; }
+.cmap-wrap.big .cmap { min-height: 560px; }
+.cmap .cn circle { stroke: var(--surface); stroke-width: 1.5; }
+.cmap .cn text { font-size: 11px; text-anchor: middle; fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; pointer-events: none; }
+.cmap .cn { cursor: pointer; }
+.cmap .cn.faded { opacity: .45; }
+.cmap .cn.center circle, .cmap .cn.sel circle { stroke: var(--text); stroke-width: 2.5; }
+.cmap .cn.center text, .cmap .cn.sel text { font-weight: 700; font-size: 13px; }
+.cmap .cn:focus { outline: none; }
+.cmap .cn:focus circle { stroke: var(--accent); stroke-width: 3; }
+.ce { stroke-width: 1.3; fill: none; }
+.ce-prereq { stroke: #3d7be0; }
+.ce-broader { stroke: #7a8696; }
+.ce-contrast { stroke: #d64532; stroke-dasharray: 4 3; }
+.ce-related { stroke: #b9c2cd; stroke-width: 1; }
+.ar-prereq { fill: #3d7be0; }
+.ar-broader { fill: #7a8696; }
+.cmap.has-sel .cn:not(.nb) { opacity: .18; }
+.cmap.has-sel .ce:not(.nb) { opacity: .08; }
+.cmap.has-sel .ce.nb { stroke-width: 2.2; }
+.cmap-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin: 4px 0 8px; }
+.cmap-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.cmap-legend .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.cmap-legend .sep { width: 1px; height: 14px; background: var(--border); }
+.cmap-mini { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 6px; }
+.lv-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .8rem; font-weight: 600; color: #fff; white-space: nowrap; }
+.lv-badge.lv-none { background: var(--m-none); }
+.lv-badge.lv-weak { background: var(--m-weak); }
+.lv-badge.lv-fair { background: var(--m-fair); color: #222; }
+.lv-badge.lv-good { background: var(--m-good); }
+.lv-none-txt { color: var(--muted); } .lv-weak-txt { color: var(--m-weak); } .lv-fair-txt { color: var(--m-fair); } .lv-good-txt { color: var(--m-good); }
+.diag-card .diag-term { font-weight: 700; font-size: 1.1rem; }
+.diag-card .bar { margin: 8px 0; }
+.diag-card .bar span { display: block; height: 100%; }
+.diag-row { display: grid; grid-template-columns: 7.5em 1fr; gap: 8px; margin-top: 6px; align-items: baseline; font-size: .92rem; }
+.diag-lbl { font-weight: 600; color: var(--muted); }
+.diag-plan { margin: 0; padding-left: 1.4em; }
+.diag-plan li { margin: 4px 0; }
+@media (max-width: 640px) { .diag-row { grid-template-columns: 1fr; gap: 2px; } }
+.cmap.dense:not(.zoomed) .cn:not(.hub):not(.sel):not(.nb):not(.center) text { display: none; }
