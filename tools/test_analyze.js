@@ -65,6 +65,7 @@ function unitTests() {
     n++; nMarks += marks(out).length;
   };
   D.subjects.forEach((sub) => sub.questions.forEach((f) => f.banks.forEach((b) => {
+    (b.groups || []).forEach((g) => { check(g.intro, "stem"); A.tableInsights(g.table); A.tipsFor(g); });
     b.questions.forEach((q) => { check(q.stem, "stem"); q.options.forEach((o) => check(o, "option")); A.tableInsights(q.table); A.tipsFor(q); });
     if (b.mixed) { check(b.mixed.intro, "stem"); b.mixed.parts.forEach((p) => check(p.q, "stem")); A.tableInsights(b.mixed.table); A.tipsFor(b.mixed); }
   })));

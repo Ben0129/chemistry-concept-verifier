@@ -175,6 +175,11 @@ mark { background: var(--warn-soft); color: inherit; padding: 0 2px; border-radi
 /* 題目 */
 .q-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
 .q-stem { font-size: 1.04rem; margin: 6px 0 12px; }
+.q-group { margin: 4px 0 14px; padding: 12px 16px; border: 1px solid var(--border); border-left: 4px solid var(--muted); border-radius: 8px; background: var(--surface-2); }
+.q-group p { margin: 6px 0 8px; line-height: 1.75; }
+.q-group-title { font-weight: 700; color: var(--text); font-size: .95rem; }
+.q-group.ref { padding: 8px 14px; }
+.q-group.ref summary { cursor: pointer; font-size: .92rem; color: var(--muted); }
 .q-num { font-weight: 700; margin-right: 4px; }
 .opts { display: grid; gap: 8px; }
 .opt {

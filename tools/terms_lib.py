@@ -202,7 +202,11 @@ def iter_texts(subjects):
                     yield "topic", t["id"], s["id"], "table", "\n".join("　".join(r) for r in t["table"])
         for f in s["questions"]:
             for b in f["banks"]:
+                groups = {g["id"]: g for g in b.get("groups", [])}
                 for q in b["questions"]:
+                    g = groups.get(q.get("group"))
+                    if g:  # 題組共用的情境也算在每一題的文字裡
+                        yield "question", q["id"], s["id"], "group", "\n".join([g.get("intro", "")] + ["　".join(r) for r in g.get("table", [])])
                     yield "question", q["id"], s["id"], "stem", q["stem"]
                     yield "question", q["id"], s["id"], "options", "\n".join(q["options"])
                     yield "question", q["id"], s["id"], "explain", q.get("explain", "")

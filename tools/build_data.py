@@ -73,12 +73,12 @@ def main():
             if q["unit_id"] not in unit_ids:
                 errors.append(f"{rel}: unit_id {q['unit_id']} 沒有對應的知識庫")
             for bank in q["banks"]:
-                items = list(bank["questions"]) + ([bank["mixed"]] if bank.get("mixed") else [])
+                items = list(bank["questions"]) + ([bank["mixed"]] if bank.get("mixed") else []) + bank.get("groups", [])
                 for item in items:
                     if item["id"] in seen_ids:
                         errors.append(f"{rel}: 題號重複 {item['id']}")
                     seen_ids.add(item["id"])
-                    for c in split_codes(item["code"]):
+                    for c in split_codes(item.get("code", "")):
                         if c not in valid:
                             errors.append(f"{rel} {item['id']}: 未知代碼 {c}")
             s["questions"].append(q)

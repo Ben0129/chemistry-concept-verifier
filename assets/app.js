@@ -56,8 +56,10 @@
       const singles = bank.questions.filter((q) => q.type === "單選");
       const multis = bank.questions.filter((q) => q.type === "多選");
       banks.push({ subject: s.id, unitId: file.unit_id, key: bank.key, name: bank.name, title: bank.title, P, singles, multis, mixed: bank.mixed || null });
+      // 題組：多題共用的情境（文字＋表格），題目以 group 欄位指向題庫的 groups
+      const groupById = Object.fromEntries((bank.groups || []).map((g) => [g.id, g]));
       [...singles, ...multis].forEach((q) => {
-        Object.assign(q, { subject: s.id, unitId: file.unit_id, bankKey: bank.key, bankName: bank.name, codes: splitCodes(q.code) });
+        Object.assign(q, { subject: s.id, unitId: file.unit_id, bankKey: bank.key, bankName: bank.name, codes: splitCodes(q.code), ctx: groupById[q.group] || null });
         questions.push(q);
         q.codes.forEach((c) => codeInfo[c] && codeInfo[c].questions.push(q));
       });
@@ -1183,9 +1185,19 @@
     on("prev", () => { s.i--; sessionSet("practice", s); viewPracticeRun(); });
     on("star", () => { if (store.star[q.id]) delete store.star[q.id]; else store.star[q.id] = Date.now(); save(); viewPracticeRun(); });
   }
+  // 題組情境：第一次出現時完整顯示；同一份試卷後面的題目只顯示「見第 n 題」並可展開再看一次
+  function groupHtml(q, o) {
+    const g = q.ctx;
+    if (!g) return "";
+    const body = `<p>${stemHtml(g.intro)}</p>${qImage(g)}${dataTable(g.table, hlOn())}${tipsHtml(g, o.hideInsights)}`;
+    if (o.groupRef) return `<details class="q-group ref"><summary>題組「${md(g.title)}」：情境與第 ${o.groupRef} 題相同（點此再看一次）</summary>${body}</details>`;
+    return `<div class="q-group"><div class="q-group-title">題組｜${md(g.title)}</div>${body}</div>`;
+  }
+  // 清單中顯示的題目摘要：題組題的題幹常只寫「依上文」，前面加上題組名稱
+  const qSummary = (q, n) => (q.ctx ? `［${plain(q.ctx.title)}］` : "") + plain(q.stem).slice(0, n);
   function questionHtml(q, picked, reveal, o) {
     const pickedSet = picked instanceof Set ? picked : new Set(picked || []);
-    return `<div class="q-head">
+    return `${groupHtml(q, o)}<div class="q-head">
         ${subjChip(q.subject)}<span class="chip">${q.type}</span>${levelChip(q.level)}<span class="chip">${esc(unitById[q.unitId] ? unitById[q.unitId].title : q.unitId)}</span>
         ${codeChips(q.codes)}<span class="muted small">${esc(q.id)}</span>
       </div>
@@ -1253,7 +1265,7 @@
         </div>
       </div>
       <h2>逐題回顧</h2>
-      ${s.ids.map((id, i) => { const q = qById[id]; if (!q) return ""; return `<details class="card"><summary>${i + 1}. ${s.scores[id] === 1 ? "✓" : s.scores[id] > 0 ? "△" : "✗"} ${esc(plain(q.stem).slice(0, 60))}…</summary>
+      ${s.ids.map((id, i) => { const q = qById[id]; if (!q) return ""; return `<details class="card"><summary>${i + 1}. ${s.scores[id] === 1 ? "✓" : s.scores[id] > 0 ? "△" : "✗"} ${esc(qSummary(q, 60))}…</summary>
         ${questionHtml(q, s.answers[id], q.answer, { num: i + 1 })}${s.scores[id] !== undefined ? resultHtml(q, s.scores[id]) : ""}</details>`; }).join("")}`;
     const r = document.getElementById("redo");
     if (r) r.addEventListener("click", () => startPractice(wrong.map((id) => qById[id]), "重做錯題", { shuffle: false }));
@@ -1359,12 +1371,15 @@
     const mxs = ex.mixed.map((id) => mixedById[id]).filter(Boolean);
     const S = ex.submitted;
     let n = 0;
+    const groupFirst = {};
     const qBlock = (it) => {
       const q = qById[it.id]; n++;
       const picked = ex.answers[q.id] || [];
       const r = S ? grade(q, picked) : null;
+      const groupRef = q.group && groupFirst[q.group];
+      if (q.group && !groupRef) groupFirst[q.group] = n;
       return `<div class="exam-q" id="eq-${n}">
-        ${questionHtml(q, picked, S ? q.answer : null, { num: n, interactive: !S, hideInsights: !S })}
+        ${questionHtml(q, picked, S ? q.answer : null, { num: n, interactive: !S, hideInsights: !S, groupRef })}
         ${S ? `<div class="small" style="margin-top:6px"><strong>得分 ${+(r * it.pts).toFixed(1)} / ${it.pts}</strong></div>${resultHtml(q, r)}` : ""}
       </div>`;
     };
@@ -1496,7 +1511,7 @@
     const starIds = Object.keys(store.star).filter((id) => qById[id] && !store.wrong[id]);
     const group = (ids) => units.map((u) => ({ u, qs: ids.map((id) => qById[id]).filter((q) => q.unitId === u.id) })).filter((g) => g.qs.length);
     const listHtml = (ids, kind) => group(ids).map(({ u, qs }) => `<h3>${subjChip(u.subject)} ${esc(u.title)}（${qs.length}）</h3>${qs.map((q) => `
-      <details class="card"><summary>${levelChip(q.level)} ${esc(plain(q.stem).slice(0, 70))}…</summary>
+      <details class="card"><summary>${levelChip(q.level)} ${esc(qSummary(q, 70))}…</summary>
         ${questionHtml(q, [], q.answer, {})}${resultHtml(q, store.attempts[q.id] ? store.attempts[q.id].last : 0)}
         <div class="row" style="margin-top:8px"><span class="muted small">作答 ${store.attempts[q.id] ? store.attempts[q.id].n : 0} 次，全對 ${store.attempts[q.id] ? store.attempts[q.id].c : 0} 次</span><span class="spacer"></span>
         <button class="btn sm" data-rm="${kind}" data-id="${esc(q.id)}">移出${kind === "wrong" ? "錯題本" : "收藏"}</button></div>
