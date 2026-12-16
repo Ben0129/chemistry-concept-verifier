@@ -162,11 +162,11 @@
   function tipsHtml(item, hideInsights) {
     if (!hlOn()) return "";
     const tips = AN.tipsFor(item);
-    const ins = item.table && !hideInsights ? AN.tableInsights(item.table) : [];
-    if (!tips.length && !item.table) return "";
+    const ins = item.table?.length && !hideInsights ? AN.tableInsights(item.table) : [];
+    if (!tips.length && !item.table?.length) return "";
     return `<div class="tips"><div class="tips-title">讀題提示</div>
       ${tips.length ? `<ul>${tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
-      ${item.table ? `<div class="small">附有表格：先看表頭每一欄的物理量與單位（藍色），再找數據的變化趨勢。<a href="#/kb/int3/int3-t6">陌生圖表判讀步驟</a></div>` : ""}
+      ${item.table?.length ? `<div class="small">附有表格：先看表頭每一欄的物理量與單位（藍色），再找數據的變化趨勢。<a href="#/kb/int3/int3-t6">陌生圖表判讀步驟</a></div>` : ""}
       ${ins.length ? `<details class="insights"><summary>看表格趨勢分析（建議先自己讀過表格再打開）</summary><ul>${ins.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></details>` : ""}
     </div>`;
   }
