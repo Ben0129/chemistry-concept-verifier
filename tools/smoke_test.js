@@ -57,6 +57,13 @@ const SHOTS = process.argv[2];
       for (const b of f.banks) {
         await go(`#/exam/${f.unit_id}/${encodeURIComponent(b.key)}`);
         await page.waitForSelector("#submitExam");
+        if (b.groups && b.groups.length) {
+          // 題組：每組情境完整顯示一次，其餘題目只放「見第 n 題」的摺疊連結
+          const full = await page.$$eval(".exam-q .q-group:not(.ref)", (els) => els.length);
+          const refs = await page.$$eval(".exam-q .q-group.ref", (els) => els.length);
+          const members = b.questions.filter((q) => q.group).length;
+          if (full !== b.groups.length || refs !== members - b.groups.length) throw new Error(`${f.unit_id}/${b.key} 題組顯示錯誤：完整 ${full}、參照 ${refs}`);
+        }
         const opts = await page.$$(".opts");
         for (const o of opts) await (await o.$(".opt")).click();
         await page.click("#submitExam");

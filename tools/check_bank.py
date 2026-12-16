@@ -80,6 +80,32 @@ def check_file(src):
             for o in q["options"]:
                 if "以上皆是" in o or "以上皆非" in o:
                     warns.append(f"{w}: 使用「以上皆是／皆非」")
+        # 題組：groups 內每組有 id、title、intro（可加 table、image），題目以 group 指向
+        groups = {g.get("id"): g for g in bank.get("groups", [])}
+        for gid, g in groups.items():
+            w = f"{tag} {gid}"
+            for k in ("id", "title", "intro"):
+                if not g.get(k):
+                    errors.append(f"{w}: 題組缺少 {k}")
+            if gid in ids:
+                errors.append(f"{w}: 題組 id 重複")
+            ids.add(gid)
+            text = g.get("intro", "") + "".join("".join(r) for r in g.get("table", []))
+            if text.count("{") != text.count("}"):
+                errors.append(f"{w}: 題組情境大括號不成對")
+            hits = [kw for kw in elective_for(src) if kw in text]
+            if hits:
+                warns.append(f"{w}: 題組情境出現選修概念 {hits}，請確認判讀規則已寫在情境中")
+            idx = [i for i, q in enumerate(qs) if q.get("group") == gid]
+            if len(idx) < 2:
+                warns.append(f"{w}: 題組只有 {len(idx)} 題")
+            elif idx != list(range(idx[0], idx[0] + len(idx))):
+                errors.append(f"{w}: 題組的題目必須連續排列")
+            if len({qs[i]["type"] for i in idx}) > 1:
+                errors.append(f"{w}: 題組內題型須相同（考卷依單選、多選分段，混合會把題組拆開）")
+        for q in qs:
+            if q.get("group") and q["group"] not in groups:
+                errors.append(f"{tag} {q['id']}: 找不到題組 {q['group']}")
         shape = SHAPE.get(bank["key"][0])
         lv = Counter(q["level"] for q in qs)
         got = (len(singles), len(multis), lv["易"], lv["中"], lv["難"])
