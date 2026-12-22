@@ -22,6 +22,36 @@ const SHOTS = process.argv[2];
   const data = await (async () => { await page.goto(URL); return page.evaluate(() => window.SCI_DATA); })();
 
   await go("#/", "home");
+  // 學測考古題專區：兩種課綱分頁，勾選做完並記錄分數後重新整理仍保留
+  if (data.pastExams) {
+    await go("#/past", "past");
+    await page.check("[data-pid] [data-done] >> nth=0");
+    await page.fill("[data-pid] [data-score] >> nth=1", "72.5");
+    await page.dispatchEvent("[data-pid] [data-score] >> nth=1", "change");
+    await go("#/past");
+    const kept = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("sci-review-v1")).past).length);
+    if (kept !== 2) errors.push(`考古題紀錄沒有保存（${kept}）`);
+    await go("#/past?c=old", "past-old");
+    if ((await page.$$("li[data-pid]")).length !== data.pastExams.exams.filter((e) => e.curriculum === "old").length) errors.push("舊課綱年度數不符");
+    // 站內作答的歷屆試題：題號依卷面、交卷後顯示分數與非選擇題的參考答案
+    for (const pp of data.pastExams.papers || []) {
+      await page.evaluate(() => sessionStorage.clear());
+      await go(`#/past/${pp.id}`, "paper");
+      await page.waitForSelector("#submitExam");
+      const nums = await page.$$eval(".sheet a", (x) => x.map((a) => +a.textContent));
+      if (nums.length !== pp.items.length || nums.some((v, i) => v !== i + 1)) errors.push(`${pp.id} 答案卡題號不符`);
+      const first = pp.items.find((x) => x.kind === "choice");
+      await page.click(`#eq-${first.num} .opt[data-l="${first.answer[0]}"]`);
+      await page.click("#submitExam");
+      await page.waitForSelector(".score-big");
+      const total = pp.items.reduce((a, x) => a + (x.kind === "choice" ? x.pts : x.parts.reduce((b, y) => b + y.points, 0)), 0);
+      if (!(await page.textContent(".score-big")).includes(`/ ${total}`)) errors.push(`${pp.id} 滿分不是 ${total}`);
+      const nParts = pp.items.filter((x) => x.kind !== "choice").reduce((a, x) => a + x.parts.length, 0);
+      if ((await page.$$("input[data-self]")).length !== nParts) errors.push(`${pp.id} 非選擇題小題數不符`);
+      await page.evaluate(() => sessionStorage.clear());
+    }
+    await page.evaluate(() => localStorage.clear());
+  }
   await go("#/kb", "kb");
   await go("#/kb?q=莫耳");
   const units = data.subjects.flatMap((s) => s.knowledge);
