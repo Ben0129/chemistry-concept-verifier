@@ -137,7 +137,7 @@ def main():
                     errors.append(f"{rel} {it['id']}: group 不存在 {it['group']}")
                 img_ok(it["id"], it.get("image"))
                 if it["kind"] == "choice":
-                    letters = "ABCDE"[:len(it["options"])]
+                    letters = "ABCDEF"[:len(it["options"])]
                     if it["type"] not in ("單選", "多選") or not it["answer"] or any(c not in letters for c in it["answer"]) \
                             or (it["type"] == "單選" and len(it["answer"]) != 1):
                         errors.append(f"{rel} {it['id']}: 題型或答案不正確")

@@ -11,7 +11,7 @@
 
   const D = window.SCI_DATA;
   const app = document.getElementById("app");
-  const LETTERS = ["A", "B", "C", "D", "E"];
+  const LETTERS = ["A", "B", "C", "D", "E", "F"];
   const LEVELS = ["易", "中", "難"];
   const BANK_PROFILE = {
     E: { single: 6, multi: 10, mixed: [10, 10, 10] },
