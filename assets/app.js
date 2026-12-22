@@ -26,6 +26,7 @@
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
       .replace(/_\{([^}]*)\}/g, "<sub>$1</sub>")
       .replace(/\^\{([^}]*)\}/g, "<sup>$1</sup>")
+      .replace(/(^|[^\w])_([A-Za-z][^_<>\n]*?)_(?![\w{])/g, "$1<em>$2</em>")
       .replace(/\n/g, "<br>");
   }
   const plain = (s) => String(s).replace(/\*\*/g, "").replace(/[_^]\{([^}]*)\}/g, "$1");
@@ -73,6 +74,20 @@
   }));
   const qById = Object.fromEntries(questions.map((q) => [q.id, q]));
   const mixedById = Object.fromEntries(mixeds.map((m) => [m.id, m]));
+  // 歷屆試題（站內作答）：依卷面題號排列的選擇題與非選擇題，不併入刷題題庫與學習紀錄
+  const papers = (D.pastExams && D.pastExams.papers) || [];
+  const paperById = {}, paperQ = {}, paperMx = {};
+  papers.forEach((p) => {
+    paperById[p.id] = p;
+    const gById = Object.fromEntries(p.groups.map((g) => [g.id, g]));
+    p.items.forEach((it) => {
+      const common = { subject: it.subject, codes: [], paper: p.id, paperName: p.short || p.title, ctx: gById[it.group] || null };
+      if (it.kind === "choice") { Object.assign(it, common); paperQ[it.id] = it; }
+      else { Object.assign(it, common, { title: `第 ${it.num} 題`, intro: it.stem, points: it.parts.map((x) => x.points) }); paperMx[it.id] = it; }
+    });
+  });
+  const Q = (id) => qById[id] || paperQ[id];
+  const MX = (id) => mixedById[id] || paperMx[id];
   const subjectsWithQ = SUBJECTS.filter((s) => questions.some((q) => q.subject === s.id));
 
   // ---------- 儲存 ----------
@@ -120,9 +135,10 @@
     const sel = new Set(picked || []);
     if (q.type === "單選") return sel.size === 1 && sel.has(q.answer) ? 1 : 0;
     if (sel.size === 0) return 0;
+    const n = q.options.length;
     let wrong = 0;
-    LETTERS.forEach((L) => { if (sel.has(L) !== q.answer.includes(L)) wrong++; });
-    return [1, 0.6, 0.2][wrong] ?? 0;
+    LETTERS.slice(0, n).forEach((L) => { if (sel.has(L) !== q.answer.includes(L)) wrong++; });
+    return Math.max(0, (n - 2 * wrong) / n);
   }
 
   function shuffle(arr) {
@@ -178,7 +194,14 @@
     route();
     window.scrollTo(0, y);
   });
-  const qImage = (q) => (q.image ? `<img class="q-img" src="data/img/${esc(q.image)}" alt="題目附圖" style="width:${q.imgw || 240}px">` : "");
+  const imgTag = (src, w, alt) => `<a class="q-img-link" href="data/img/${esc(src)}" target="_blank" rel="noopener" title="點圖放大"><img class="q-img" src="data/img/${esc(src)}" alt="${alt || "題目附圖"}" style="width:${w || 240}px"></a>`;
+  const qImage = (q) => {
+    if (!q.image) return "";
+    const list = Array.isArray(q.image) ? q.image : [q.image];
+    const ws = Array.isArray(q.imgw) ? q.imgw : list.map(() => q.imgw);
+    return list.map((src, i) => imgTag(src, ws[i])).join("");
+  };
+  const tables = (item) => dataTable(item.table, hlOn()) + dataTable(item.table2, hlOn());
   function relatedTopicsHtml(codes) {
     const seen = new Set(), links = [];
     codes.forEach((c) => (codeInfo[c] ? codeInfo[c].topics : []).forEach((t) => {
@@ -210,12 +233,12 @@
       level: q.level, type: q.type, picked: (picked || []).join(""), answer: q.answer, ratio: grade(q, picked) };
   }
   function examPayload(ex, withDetails) {
-    const auto = ex.items.reduce((a, it) => a + (qById[it.id] ? grade(qById[it.id], ex.answers[it.id]) * it.pts : 0), 0);
+    const auto = ex.items.reduce((a, it) => a + (Q(it.id) ? grade(Q(it.id), ex.answers[it.id]) * it.pts : 0), 0);
     const self = Object.values(ex.selfScore || {}).reduce((a, b) => a + (+b || 0), 0);
-    const mixedMax = ex.mixed.map((id) => mixedById[id]).filter(Boolean).reduce((a, m) => a + m.points.reduce((x, y) => x + y, 0), 0);
+    const mixedMax = ex.mixed.map((id) => MX(id)).filter(Boolean).reduce((a, m) => a + m.points.reduce((x, y) => x + y, 0), 0);
     return { id: ex.submitId, examId: ex.id, title: ex.title, autoScore: +auto.toFixed(1), selfScore: self,
       max: ex.items.reduce((a, it) => a + it.pts, 0) + mixedMax, durationSec: Math.round((ex.end - ex.start) / 1000),
-      details: withDetails ? ex.items.map((it) => detailOf(qById[it.id], ex.answers[it.id])).filter(Boolean) : [] };
+      details: withDetails ? ex.items.map((it) => detailOf(Q(it.id), ex.answers[it.id])).filter(Boolean) : [] };
   }
   function submitStatusHtml(id) {
     if (!submitOn() || !id) return "";
@@ -1190,7 +1213,7 @@
   function groupHtml(q, o) {
     const g = q.ctx;
     if (!g) return "";
-    const body = `<p>${stemHtml(g.intro)}</p>${qImage(g)}${dataTable(g.table, hlOn())}${tipsHtml(g, o.hideInsights)}`;
+    const body = `<p>${stemHtml(g.intro)}</p>${qImage(g)}${tables(g)}${tipsHtml(g, o.hideInsights)}`;
     if (o.groupRef) return `<details class="q-group ref"><summary>題組「${md(g.title)}」：情境與第 ${o.groupRef} 題相同（點此再看一次）</summary>${body}</details>`;
     return `<div class="q-group"><div class="q-group-title">題組｜${md(g.title)}</div>${body}</div>`;
   }
@@ -1199,11 +1222,11 @@
   function questionHtml(q, picked, reveal, o) {
     const pickedSet = picked instanceof Set ? picked : new Set(picked || []);
     return `${groupHtml(q, o)}<div class="q-head">
-        ${subjChip(q.subject)}<span class="chip">${q.type}</span>${levelChip(q.level)}<span class="chip">${esc(unitById[q.unitId] ? unitById[q.unitId].title : q.unitId)}</span>
+        ${subjChip(q.subject)}<span class="chip">${q.type}</span>${q.paper ? `<span class="chip">${esc(q.paperName)}</span>` : `${levelChip(q.level)}<span class="chip">${esc(unitById[q.unitId] ? unitById[q.unitId].title : q.unitId)}</span>`}
         ${codeChips(q.codes)}<span class="muted small">${esc(q.id)}</span>
       </div>
       <div class="q-stem">${o.num ? `<span class="q-num">${o.num}.</span>` : ""}${stemHtml(q.stem)}</div>
-      ${qImage(q)}${dataTable(q.table, hlOn())}${tipsHtml(q, o.hideInsights)}
+      ${qImage(q)}${tables(q)}${tipsHtml(q, o.hideInsights)}
       ${q.type === "多選" && !reveal ? `<div class="small muted" style="margin-bottom:6px">多選題：可選一個或多個選項。</div>` : ""}
       <div class="opts" data-q="${esc(q.id)}">${q.options.map((op, i) => {
         const L = LETTERS[i];
@@ -1326,6 +1349,18 @@
     sessionSet("exam", exam);
     location.replace("#/exam/run");
   }
+  function startPaperExam(pid) {
+    const p = paperById[pid];
+    if (!p) return notFound();
+    const id = `past/${pid}`;
+    const cur = sessionGet("exam");
+    if (cur && cur.id === id && !cur.submitted) { location.replace("#/exam/run"); return; }
+    const items = p.items.filter((x) => x.kind === "choice").map((x) => ({ id: x.id, pts: x.pts }));
+    const exam = { id, paper: pid, title: p.title, items, mixed: p.items.filter((x) => x.kind !== "choice").map((x) => x.id),
+      minutes: p.minutes, start: Date.now(), answers: {}, mixedText: {}, submitted: false };
+    sessionSet("exam", exam);
+    location.replace("#/exam/run");
+  }
   function buildMixExam(ss, mode) {
     const weights = { basic: { 易: 0.6, 中: 0.35, 難: 0.05 }, std: { 易: 0.3, 中: 0.5, 難: 0.2 }, hard: { 易: 0.1, 中: 0.45, 難: 0.45 } }[mode] || { 易: 0.3, 中: 0.5, 難: 0.2 };
     const pickLevel = () => { let r = Math.random(); for (const l of LEVELS) { if (r < weights[l]) return l; r -= weights[l]; } return "中"; };
@@ -1367,14 +1402,18 @@
   function viewExamRun() {
     const ex = sessionGet("exam");
     if (!ex) { location.hash = "#/exam"; return; }
-    const singles = ex.items.filter((it) => qById[it.id] && qById[it.id].type === "單選");
-    const multis = ex.items.filter((it) => qById[it.id] && qById[it.id].type === "多選");
-    const mxs = ex.mixed.map((id) => mixedById[id]).filter(Boolean);
+    const paper = ex.paper ? paperById[ex.paper] : null;
+    const singles = ex.items.filter((it) => Q(it.id) && Q(it.id).type === "單選");
+    const multis = ex.items.filter((it) => Q(it.id) && Q(it.id).type === "多選");
+    const mxs = ex.mixed.map((id) => MX(id)).filter(Boolean);
     const S = ex.submitted;
     let n = 0;
     const groupFirst = {};
+    const sheet = []; // 答案卡：每個題號對應的選擇題（非選擇題為 null）
     const qBlock = (it) => {
-      const q = qById[it.id]; n++;
+      const q = Q(it.id);
+      n = q.num || n + 1;
+      sheet.push({ n, it });
       const picked = ex.answers[q.id] || [];
       const r = S ? grade(q, picked) : null;
       const groupRef = q.group && groupFirst[q.group];
@@ -1385,71 +1424,93 @@
       </div>`;
     };
     const mixedTotal = mxs.reduce((a, m) => a + m.points.reduce((x, y) => x + y, 0), 0);
-    // 題號依卷面順序：單選 → 多選 → 混合題
-    const singlesHtml = singles.map(qBlock).join("");
-    const multisHtml = multis.map(qBlock).join("");
-    let mixedHtml = "";
-    mxs.forEach((m) => {
-      mixedHtml += `<div class="exam-q"><div class="q-head">${subjChip(m.subject)}${levelChip(m.level)}${codeChips(m.codes)}<span class="muted small">${esc(m.id)}</span></div>
-        <h3>${md(m.title.replace("混合題：", ""))}</h3><p>${stemHtml(m.intro)}</p>${qImage(m)}${dataTable(m.table, hlOn())}${tipsHtml(m, !S)}
-        ${m.parts.map((p, i) => {
-          n++;
-          const key = `${m.id}#${i}`, val = ex.mixedText[key] || "";
-          const self = (ex.selfScore || {})[key];
-          return `<div class="mixed-part" id="eq-${n}"><div><span class="q-num">${n}.</span>${stemHtml(p.q)}<span class="muted">（${m.points[i]} 分）</span></div>
-            ${S ? `<div class="ref"><div><strong>你的作答：</strong>${val ? esc(val).replace(/\n/g, "<br>") : `<span class="muted">（未作答）</span>`}</div>
-              <div style="margin-top:6px"><strong>參考答案：</strong>${md(p.a)}</div>
-              <div style="margin-top:6px"><strong>評分規準：</strong>${md(p.rubric)}</div>
-              <div class="row" style="margin-top:8px"><label>自評得分 <input type="number" min="0" max="${m.points[i]}" step="1" data-self="${esc(key)}" value="${self ?? ""}" style="width:80px"> / ${m.points[i]}</label></div></div>`
-            : `<textarea data-mx="${esc(key)}" placeholder="在此作答（交卷後對照參考答案自評）">${esc(val)}</textarea>`}
-          </div>`;
-        }).join("")}</div>`;
-    });
-    const autoScore = () => ex.items.reduce((a, it) => a + (qById[it.id] ? grade(qById[it.id], ex.answers[it.id]) * it.pts : 0), 0);
+    const partHtml = (m, p, i, label) => {
+      const key = `${m.id}#${i}`, val = ex.mixedText[key] || "";
+      const self = (ex.selfScore || {})[key];
+      return `<div class="mixed-part" ${label ? `id="eq-${label}"` : ""}><div>${label ? `<span class="q-num">${label}.</span>` : ""}${stemHtml(p.q)}<span class="muted">（${m.points[i]} 分）</span></div>
+        ${S ? `<div class="ref"><div><strong>你的作答：</strong>${val ? esc(val).replace(/\n/g, "<br>") : `<span class="muted">（未作答）</span>`}</div>
+          <div style="margin-top:6px"><strong>參考答案：</strong>${md(p.a)}</div>${p.answerImage ? imgTag(p.answerImage, p.answerImgw, "參考答案圖") : ""}
+          <div style="margin-top:6px"><strong>評分${m.paper ? "原則" : "規準"}：</strong>${md(p.rubric)}</div>
+          ${p.explain ? `<div style="margin-top:6px"><strong>說明：</strong>${md(p.explain)}</div>` : ""}
+          <div class="row" style="margin-top:8px"><label>自評得分 <input type="number" min="0" max="${m.points[i]}" step="1" data-self="${esc(key)}" value="${self ?? ""}" style="width:80px"> / ${m.points[i]}</label></div></div>`
+        : `<textarea data-mx="${esc(key)}" placeholder="在此作答（交卷後對照參考答案自評）">${esc(val)}</textarea>`}
+      </div>`;
+    };
+    let bodyHtml = "";
+    if (paper) {
+      // 歷屆試題：依卷面題號、分部與題組排列；非選擇題一個題號含 (a)(b) 小題
+      const itemById = Object.fromEntries(ex.items.map((it) => [it.id, it]));
+      bodyHtml = paper.sections.map((sec) => `<div class="exam-sec"><h2 style="margin-top:0">${esc(sec.title)}</h2><p class="small muted">${esc(sec.note)}</p>
+        ${paper.items.filter((x) => x.num >= sec.from && x.num <= sec.to).map((x) => {
+          if (x.kind === "choice") return qBlock(itemById[x.id]);
+          n = x.num;
+          sheet.push({ n, it: null });
+          const groupRef = x.group && groupFirst[x.group];
+          if (x.group && !groupRef) groupFirst[x.group] = n;
+          return `<div class="exam-q" id="eq-${n}">${groupHtml(x, { groupRef, hideInsights: !S })}
+            <div class="q-head">${subjChip(x.subject)}<span class="chip">非選擇題</span><span class="chip">${esc(x.paperName)}</span><span class="muted small">${esc(x.id)}</span></div>
+            <div class="q-stem"><span class="q-num">${n}.</span>${stemHtml(x.stem)}<span class="muted">（${x.points.reduce((a, b) => a + b, 0)} 分）</span></div>
+            ${qImage(x)}${tables(x)}${x.parts.map((p, i) => partHtml(x, p, i, "")).join("")}</div>`;
+        }).join("")}</div>`).join("");
+    } else {
+      // 題號依卷面順序：單選 → 多選 → 混合題
+      const singlesHtml = singles.map(qBlock).join("");
+      const multisHtml = multis.map(qBlock).join("");
+      let mixedHtml = "";
+      mxs.forEach((m) => {
+        mixedHtml += `<div class="exam-q"><div class="q-head">${subjChip(m.subject)}${levelChip(m.level)}${codeChips(m.codes)}<span class="muted small">${esc(m.id)}</span></div>
+          <h3>${md(m.title.replace("混合題：", ""))}</h3><p>${stemHtml(m.intro)}</p>${qImage(m)}${tables(m)}${tipsHtml(m, !S)}
+          ${m.parts.map((p, i) => { n++; sheet.push({ n, it: null }); return partHtml(m, p, i, n); }).join("")}</div>`;
+      });
+      const singlePts = singles[0] ? singles[0].pts : 0, multiPts = multis[0] ? multis[0].pts : 0;
+      let secNo = 0; // 章節編號依實際出現的部分遞增（只有混合題的試卷從「一」開始）
+      const sec = () => ["一", "二", "三"][secNo++];
+      bodyHtml = `${singles.length ? `<div class="exam-sec"><h2 style="margin-top:0">${sec()}、單選題（每題 ${singlePts} 分，共 ${singlePts * singles.length} 分）</h2>${singlesHtml}</div>` : ""}
+        ${multis.length ? `<div class="exam-sec"><h2>${sec()}、多選題（每題 ${multiPts} 分，共 ${multiPts * multis.length} 分）</h2>
+          <p class="small muted">每題有 5 個選項，至少有 1 個正確。所有選項均答對得全部分數；答錯 1 個選項得 60%；答錯 2 個得 20%；答錯多於 2 個或未作答得 0 分。</p>${multisHtml}</div>` : ""}
+        ${mxs.length ? `<div class="exam-sec"><h2>${sec()}、混合題（共 ${mixedTotal} 分）</h2>${mixedHtml}</div>` : ""}`;
+    }
+    const autoScore = () => ex.items.reduce((a, it) => a + (Q(it.id) ? grade(Q(it.id), ex.answers[it.id]) * it.pts : 0), 0);
     const auto = autoScore();
     const selfSum = Object.values(ex.selfScore || {}).reduce((a, b) => a + (+b || 0), 0);
     const max = ex.items.reduce((a, it) => a + it.pts, 0) + mixedTotal;
-    const singlePts = singles[0] ? singles[0].pts : 0, multiPts = multis[0] ? multis[0].pts : 0;
-    let secNo = 0; // 章節編號依實際出現的部分遞增（只有混合題的試卷從「一」開始）
-    const sec = () => ["一", "二", "三"][secNo++];
     app.innerHTML = `
-      <div class="small"><a href="#/exam">模擬試題</a></div>
+      <div class="small">${paper ? `<a href="#/past">學測考古題</a>` : `<a href="#/exam">模擬試題</a>`}</div>
       <h1>${esc(ex.title)}</h1>
       ${hlBar()}
       ${S ? `<div class="card"><div class="score-big">${+(auto + selfSum).toFixed(1)} <span class="muted" style="font-size:1rem">/ ${max}</span></div>
         <div class="muted">選擇題 ${+auto.toFixed(1)} 分${mixedTotal ? `＋混合題自評 ${selfSum} 分（共 ${mixedTotal} 分）` : ""}・用時 ${Math.round((ex.end - ex.start) / 60000)} 分鐘</div>
         ${submitStatusHtml(ex.submitId)}
-        <div class="row" style="margin-top:10px"><a class="btn" href="#/exam">回試卷列表</a><button class="btn" id="retake">重新作答</button><a class="btn" href="#/review">錯題本</a></div></div>`
-      : `<p class="muted small">建議作答時間 ${ex.minutes} 分鐘。作答會自動暫存，重新整理頁面不會遺失。</p>`}
+        ${paper ? `<p class="small muted" style="margin:8px 0 0">${esc(paper.note)}</p>` : ""}
+        <div class="row" style="margin-top:10px"><a class="btn" href="${paper ? "#/past" : "#/exam"}">回試卷列表</a><button class="btn" id="retake">重新作答</button><a class="btn" href="#/review">錯題本</a></div></div>`
+      : `<p class="muted small">${paper ? `考試時間 ${ex.minutes} 分鐘，滿分 ${max} 分。多選題每題有 n 個選項，答錯 k 個選項得該題 (n − 2k)/n 的分數。` : `建議作答時間 ${ex.minutes} 分鐘。`}作答會自動暫存，重新整理頁面不會遺失。</p>
+        ${paper ? `<p class="small muted">資料來源：${esc(paper.source)}（著作權屬大考中心，僅供非營利學習使用）。</p>` : ""}`}
       <section class="card">
-        ${singles.length ? `<div class="exam-sec"><h2 style="margin-top:0">${sec()}、單選題（每題 ${singlePts} 分，共 ${singlePts * singles.length} 分）</h2>${singlesHtml}</div>` : ""}
-        ${multis.length ? `<div class="exam-sec"><h2>${sec()}、多選題（每題 ${multiPts} 分，共 ${multiPts * multis.length} 分）</h2>
-          <p class="small muted">每題有 5 個選項，至少有 1 個正確。所有選項均答對得全部分數；答錯 1 個選項得 60%；答錯 2 個得 20%；答錯多於 2 個或未作答得 0 分。</p>${multisHtml}</div>` : ""}
-        ${mxs.length ? `<div class="exam-sec"><h2>${sec()}、混合題（共 ${mixedTotal} 分）</h2>${mixedHtml}</div>` : ""}
+        ${bodyHtml}
       </section>
       <div class="sticky-bar">
-        <div class="sheet">${Array.from({ length: n }, (_, i) => {
-          const it = ex.items[i];
-          let cls = "";
+        <div class="sheet">${sheet.map(({ n: k, it }) => {
+          let cls = it ? "" : "open";
           if (it) {
             const a = ex.answers[it.id] || [];
-            if (S) { const r = grade(qById[it.id], a); cls = r === 1 ? "r" : r > 0 ? "p" : "w"; } else if (a.length) cls = "done";
+            if (S) { const r = grade(Q(it.id), a); cls = r === 1 ? "r" : r > 0 ? "p" : "w"; } else if (a.length) cls = "done";
           }
-          return `<a href="#eq-${i + 1}" class="${cls}" data-jump="${i + 1}">${i + 1}</a>`;
+          return `<a href="#eq-${k}" class="${cls}" data-jump="${k}" ${it ? `data-qid="${esc(it.id)}"` : ""}>${k}</a>`;
         }).join("")}</div>
         <span class="spacer"></span>
         ${S ? "" : `<span class="timer" id="timer"></span><button class="btn primary" id="submitExam">交卷</button>`}
       </div>`;
 
+    if (paper) document.querySelectorAll("[data-nav]").forEach((x) => x.classList.toggle("active", x.dataset.nav === "past"));
     if (!S) {
-      ex.items.forEach((it, idx) => {
-        const q = qById[it.id];
+      ex.items.forEach((it) => {
+        const q = Q(it.id);
         if (!q) return;
         const picked = new Set(ex.answers[q.id] || []);
         bindOptions(q, picked, true, () => {
           ex.answers[q.id] = [...picked].sort();
           sessionSet("exam", ex);
-          const a = app.querySelector(`.sheet a[data-jump="${idx + 1}"]`);
+          const a = app.querySelector(`.sheet a[data-qid="${CSS.escape(q.id)}"]`);
           if (a) a.classList.toggle("done", picked.size > 0);
         });
       });
@@ -1471,7 +1532,7 @@
         ex.submitted = true;
         ex.end = Date.now();
         ex.selfScore = {};
-        ex.items.forEach((it) => qById[it.id] && recordAttempt(qById[it.id], grade(qById[it.id], ex.answers[it.id])));
+        ex.items.forEach((it) => qById[it.id] && recordAttempt(qById[it.id], grade(qById[it.id], ex.answers[it.id]))); // 歷屆試題不計入學習紀錄
         store.exams.push({ id: ex.id, title: ex.title, score: +autoScore().toFixed(1), max, date: ex.end, sec: Math.round((ex.end - ex.start) / 1000) });
         ex.historyIndex = store.exams.length - 1;
         save();
@@ -1609,9 +1670,10 @@
     const row = (e) => {
       const r = rec(e.id);
       const [unit, key] = (e.bank || "").split("/");
+      const online = e.online && paperById[e.online] ? `#/past/${encodeURIComponent(e.online)}` : e.bank ? `#/exam/${esc(unit)}/${encodeURIComponent(key)}` : "";
       return `<li class="past-item" data-pid="${esc(e.id)}">
         <strong class="past-year">${esc(e.title)}</strong>
-        <div class="past-files">${e.bank ? `<a class="btn sm primary" href="#/exam/${esc(unit)}/${encodeURIComponent(key)}">線上作答</a>` : ""}
+        <div class="past-files">${online ? `<a class="btn sm primary" href="${online}">站內作答</a>` : ""}
           ${f(e.paper, "試題 PDF")}${f(e.answer, "選擇題答案")}${f(e.sheet, "答題卷")}${f(e.rubric, "非選評分原則")}</div>
         <div class="past-rec"><label class="check small"><input type="checkbox" data-done ${r.done ? "checked" : ""}> 做完了</label>
           <input class="past-score" type="number" min="0" max="100" step="0.5" inputmode="decimal" placeholder="自評分數" aria-label="${esc(e.title)} 自評分數" value="${r.score ?? ""}" data-score></div></li>`;
@@ -1682,7 +1744,7 @@
         else if (parts[1] && parts[2]) startBankExam(parts[1], parts[2]);
         else viewExamList(params);
         break;
-      case "past": viewPast(params); break;
+      case "past": parts[1] ? startPaperExam(parts[1]) : viewPast(params); break;
       case "review": viewReview(); break;
       case "stats": viewStats(); break;
       case "me": viewMe(); break;

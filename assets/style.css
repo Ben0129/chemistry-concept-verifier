@@ -453,3 +453,4 @@ body.presenting #app { max-width: none; padding: 0; margin: 0; }
 .past-rec { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 @media (max-width: 640px) { .past-year { flex-basis: 100%; } .past-files { flex-basis: 100%; } }
 .past-score { width: 6.5em; margin-left: 6px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: inherit; font: inherit; }
+.sheet a.open { border-style: dashed; }

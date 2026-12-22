@@ -114,6 +114,45 @@ def main():
                     errors.append(f"past_exams.json {e['id']}: {k} 不是大考中心網址")
             if e.get("bank") and e["bank"] not in bank_keys:
                 errors.append(f"past_exams.json {e['id']}: bank 指向不存在的題庫 {e['bank']}")
+        # 站內作答的歷屆試題：data/past/<id>.json，依卷面題號排列（kind: choice／open）
+        past["papers"] = []
+        for pp in sorted(glob.glob(os.path.join(DATA, "past", "*.json"))):
+            paper = load(pp)
+            rel = os.path.relpath(pp, ROOT)
+            gids = {g["id"] for g in paper["groups"]}
+            nums = [it["num"] for it in paper["items"]]
+            if nums != list(range(1, len(nums) + 1)):
+                errors.append(f"{rel}: 題號不連續")
+            def img_ok(where, v):
+                for src in (v if isinstance(v, list) else [v]):
+                    if src and not os.path.exists(os.path.join(DATA, "img", src)):
+                        errors.append(f"{rel} {where}: 找不到圖檔 data/img/{src}")
+            for g in paper["groups"]:
+                img_ok(g["id"], g.get("image"))
+            for it in paper["items"]:
+                if it["id"] in seen_ids:
+                    errors.append(f"{rel}: 題號重複 {it['id']}")
+                seen_ids.add(it["id"])
+                if it.get("group") and it["group"] not in gids:
+                    errors.append(f"{rel} {it['id']}: group 不存在 {it['group']}")
+                img_ok(it["id"], it.get("image"))
+                if it["kind"] == "choice":
+                    letters = "ABCDE"[:len(it["options"])]
+                    if it["type"] not in ("單選", "多選") or not it["answer"] or any(c not in letters for c in it["answer"]) \
+                            or (it["type"] == "單選" and len(it["answer"]) != 1):
+                        errors.append(f"{rel} {it['id']}: 題型或答案不正確")
+                    if not it.get("explain"):
+                        errors.append(f"{rel} {it['id']}: 缺少詳解")
+                else:
+                    for k, part in enumerate(it["parts"]):
+                        if not (part.get("a") and part.get("rubric") and part.get("points")):
+                            errors.append(f"{rel} {it['id']} 第 {k + 1} 小題: 缺少參考答案、評分原則或配分")
+                        img_ok(it["id"], part.get("answerImage"))
+            past["papers"].append(paper)
+        paper_ids = {pp["id"] for pp in past["papers"]}
+        for e in past["exams"]:
+            if e.get("online") and e["online"] not in paper_ids:
+                errors.append(f"past_exams.json {e['id']}: online 指向不存在的試卷 {e['online']}")
 
     for e in errors:
         print("ERROR", e)
@@ -141,7 +180,8 @@ def main():
         n_m = sum(1 for q in s["questions"] for b in q["banks"] if b.get("mixed"))
         print(f"{s['name']}：{len(s['knowledge'])} 單元、{n_t} 主題；{n_q} 題選擇題、{n_m} 組混合題")
     if past:
-        print(f"考古題專區：{len(past['exams'])} 個年度（{sum(1 for e in past['exams'] if e.get('bank'))} 個可在站內作答）")
+        print(f"考古題專區：{len(past['exams'])} 個年度（{sum(1 for e in past['exams'] if e.get('bank') or e.get('online'))} 個可在站內作答）"
+              + "".join(f"；{pp['title']} {len(pp['items'])} 題" for pp in past["papers"]))
     print(f"名詞辭庫：{len(terms)} 個名詞，{sum(1 for t in terms if q_of[t['id']])} 個有對應題目；不建議用詞 {len(issues)} 處"
           + ("（執行 python3 tools/check_terms.py 查看）" if issues else ""))
     print(f"→ {os.path.relpath(OUT, ROOT)}")
