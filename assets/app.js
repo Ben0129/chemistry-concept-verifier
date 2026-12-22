@@ -4,7 +4,7 @@
  *       #/map[?s=科目&u=單元&f=中心名詞&c=s|m]  #/diagnose[?s=科目]
  *       #/kb[?s=科目&q=搜尋]  #/kb/<unit>[/<topic>]  #/slides/<unit>[/<第幾張>]  #/code/<code>
  *       #/practice[?s=|unit=|codes=|terms=|ids=]  #/practice/run
- *       #/exam[?s=]  #/exam/<unit>/<bankKey>  #/exam/run  #/review  #/stats
+ *       #/exam[?s=]  #/exam/<unit>/<bankKey>  #/exam/run  #/past[?c=108|old]  #/review  #/stats
  */
 (function () {
   "use strict";
@@ -77,8 +77,8 @@
 
   // ---------- 儲存 ----------
   const STORE_KEY = "sci-review-v1";
-  const EMPTY = () => ({ attempts: {}, exams: [], wrong: {}, star: {} });
-  function normalize(s) { return { attempts: s.attempts || {}, exams: s.exams || [], wrong: s.wrong || {}, star: s.star || {} }; }
+  const EMPTY = () => ({ attempts: {}, exams: [], wrong: {}, star: {}, past: {} });
+  function normalize(s) { return { attempts: s.attempts || {}, exams: s.exams || [], wrong: s.wrong || {}, star: s.star || {}, past: s.past || {} }; }
   function loadStore() {
     try {
       const raw = localStorage.getItem(STORE_KEY);
@@ -296,6 +296,7 @@
           <a class="btn" href="#/terms">查名詞辭庫</a>
           <a class="btn" href="#/diagnose">弱點診斷</a>
           <a class="btn" href="#/exam">做一份模擬試題</a>
+          <a class="btn" href="#/past">學測考古題</a>
         </div>
       </section>
       ${submitOn() && !SUB.profileComplete() ? `<div class="card notice">老師已開啟成績回傳。請先到 <a href="#/me">我的資料</a> 填寫班級、座號與姓名，你的考試與練習結果才會回傳給老師。</div>` : ""}
@@ -1595,6 +1596,61 @@
     });
   }
 
+  // ---------- 學測考古題專區 ----------
+  // 歷屆試題的著作權屬大考中心：本站只放年度索引與官網檔案連結；有站內版本（bank）的年度可直接線上作答。
+  function viewPast(params) {
+    const P = D.pastExams;
+    if (!P) { app.innerHTML = `<h1>學測考古題</h1><div class="empty card">考古題專區建置中。</div>`; return; }
+    const era = params.c === "old" ? "old" : "108";
+    const list = P.exams.filter((e) => e.curriculum === era);
+    const rec = (id) => store.past[id] || {};
+    const done = P.exams.filter((e) => rec(e.id).done);
+    const f = (href, label) => href ? `<a class="btn sm" href="${esc(href)}" target="_blank" rel="noopener">${label}</a>` : "";
+    const row = (e) => {
+      const r = rec(e.id);
+      const [unit, key] = (e.bank || "").split("/");
+      return `<li class="past-item" data-pid="${esc(e.id)}">
+        <strong class="past-year">${esc(e.title)}</strong>
+        <div class="past-files">${e.bank ? `<a class="btn sm primary" href="#/exam/${esc(unit)}/${encodeURIComponent(key)}">線上作答</a>` : ""}
+          ${f(e.paper, "試題 PDF")}${f(e.answer, "選擇題答案")}${f(e.sheet, "答題卷")}${f(e.rubric, "非選評分原則")}</div>
+        <div class="past-rec"><label class="check small"><input type="checkbox" data-done ${r.done ? "checked" : ""}> 做完了</label>
+          <input class="past-score" type="number" min="0" max="100" step="0.5" inputmode="decimal" placeholder="自評分數" aria-label="${esc(e.title)} 自評分數" value="${r.score ?? ""}" data-score></div></li>`;
+    };
+    app.innerHTML = `
+      <h1>學測考古題</h1>
+      <p class="muted">大考中心公布的歷屆學測自然考科試題、答案與非選擇題評分原則，依學年度整理。點按鈕會在新分頁開啟大考中心官網的檔案。</p>
+      <div class="card">
+        <h2 style="margin-top:0">怎麼用</h2>
+        <ol class="small" style="margin:0;padding-left:1.3em">
+          <li>先做 <strong>108 課綱</strong>的年度（111 學年度起），題型與範圍和你要考的學測相同；舊課綱試題範圍與題型不同，適合單元練習時挑題。</li>
+          <li>比照正式考試計時 <strong>110 分鐘</strong>，把試題印出來或另開視窗作答，答案寫在答題卷上。</li>
+          <li>做完對「選擇題答案」，非選擇題對照「評分原則」自評，再把分數填進該年度的「自評分數」，本站會幫你記錄做過哪幾年。</li>
+          <li>錯的題目回到<a href="#/kb">知識庫</a>找相關主題，或到<a href="#/practice">刷題練習</a>補強同一觀念。</li>
+        </ol>
+      </div>
+      <nav class="subj-tabs" aria-label="課綱">
+        <a href="#/past" class="${era === "108" ? "active" : ""}">108 課綱（111 學年度起）</a>
+        <a href="#/past?c=old" class="${era === "old" ? "active" : ""}">舊課綱（110 學年度以前）</a>
+      </nav>
+      ${done.length ? `<p class="small">已做完 ${done.length} 個年度${done.some((e) => rec(e.id).score != null) ? `，自評平均 ${(done.filter((e) => rec(e.id).score != null).reduce((a, e) => a + rec(e.id).score, 0) / done.filter((e) => rec(e.id).score != null).length).toFixed(1)} 分` : ""}。</p>` : ""}
+      <ul class="card past-list">${list.map(row).join("")}</ul>
+      <p class="small muted">試題著作權屬財團法人大學入學考試中心基金會。本站不重製試題內容，只連結到<a href="${esc(P.source)}" target="_blank" rel="noopener">大考中心官網的歷年試題頁</a>（連結於 ${esc(P.checked)} 核對）；若檔案移動或連結失效，請改到該頁下載。</p>`;
+    const upd = (tr, patch) => {
+      const id = tr.dataset.pid;
+      const cur = { ...rec(id), ...patch };
+      if (!cur.done && cur.score == null) delete store.past[id]; else store.past[id] = cur;
+      save();
+    };
+    app.querySelectorAll("[data-pid]").forEach((tr) => {
+      tr.querySelector("[data-done]").addEventListener("change", (e) => upd(tr, { done: e.target.checked ? Date.now() : 0 }));
+      tr.querySelector("[data-score]").addEventListener("change", (e) => {
+        const v = e.target.value === "" ? null : Math.max(0, Math.min(100, +e.target.value));
+        if (v != null) { e.target.value = v; tr.querySelector("[data-done]").checked = true; }
+        upd(tr, v == null ? { score: null } : { score: v, done: rec(tr.dataset.pid).done || Date.now() });
+      });
+    });
+  }
+
   function notFound() {
     app.innerHTML = `<div class="empty card">找不到這個頁面。<a href="#/">回首頁</a></div>`;
   }
@@ -1626,12 +1682,13 @@
         else if (parts[1] && parts[2]) startBankExam(parts[1], parts[2]);
         else viewExamList(params);
         break;
+      case "past": viewPast(params); break;
       case "review": viewReview(); break;
       case "stats": viewStats(); break;
       case "me": viewMe(); break;
       default: notFound();
     }
-    const titles = { map: "概念圖", diagnose: "弱點診斷", terms: "名詞辭庫", kb: "知識庫", slides: "投影片", code: "學習內容", practice: "刷題練習", exam: "模擬試題", review: "錯題本", stats: "學習紀錄", me: "我的資料" };
+    const titles = { map: "概念圖", diagnose: "弱點診斷", terms: "名詞辭庫", kb: "知識庫", slides: "投影片", code: "學習內容", practice: "刷題練習", exam: "模擬試題", past: "學測考古題", review: "錯題本", stats: "學習紀錄", me: "我的資料" };
     document.title = (titles[parts[0]] ? titles[parts[0]] + "｜" : "") + D.title;
     if (!keepScroll) window.scrollTo(0, 0);
   }

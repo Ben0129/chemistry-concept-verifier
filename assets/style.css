@@ -445,3 +445,11 @@ body.presenting #app { max-width: none; padding: 0; margin: 0; }
 .diag-plan li { margin: 4px 0; }
 @media (max-width: 640px) { .diag-row { grid-template-columns: 1fr; gap: 2px; } }
 .cmap.dense:not(.zoomed) .cn:not(.hub):not(.sel):not(.nb):not(.center) text { display: none; }
+.past-list { list-style: none; padding: 4px 16px; }
+.past-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.past-item:last-child { border-bottom: 0; }
+.past-year { flex: 0 0 11em; }
+.past-files { flex: 1 1 22em; display: flex; flex-wrap: wrap; gap: 4px; }
+.past-rec { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+@media (max-width: 640px) { .past-year { flex-basis: 100%; } .past-files { flex-basis: 100%; } }
+.past-score { width: 6.5em; margin-left: 6px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: inherit; font: inherit; }

@@ -22,6 +22,19 @@ const SHOTS = process.argv[2];
   const data = await (async () => { await page.goto(URL); return page.evaluate(() => window.SCI_DATA); })();
 
   await go("#/", "home");
+  // 學測考古題專區：兩種課綱分頁，勾選做完並記錄分數後重新整理仍保留
+  if (data.pastExams) {
+    await go("#/past", "past");
+    await page.check("[data-pid] [data-done] >> nth=0");
+    await page.fill("[data-pid] [data-score] >> nth=1", "72.5");
+    await page.dispatchEvent("[data-pid] [data-score] >> nth=1", "change");
+    await go("#/past");
+    const kept = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("sci-review-v1")).past).length);
+    if (kept !== 2) errors.push(`考古題紀錄沒有保存（${kept}）`);
+    await go("#/past?c=old", "past-old");
+    if ((await page.$$("li[data-pid]")).length !== data.pastExams.exams.filter((e) => e.curriculum === "old").length) errors.push("舊課綱年度數不符");
+    await page.evaluate(() => localStorage.clear());
+  }
   await go("#/kb", "kb");
   await go("#/kb?q=莫耳");
   const units = data.subjects.flatMap((s) => s.knowledge);

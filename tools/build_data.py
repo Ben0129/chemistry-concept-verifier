@@ -98,6 +98,23 @@ def main():
                         if tid not in term_ids:
                             errors.append(f"{item['id']}: terms 指向不存在的名詞 {tid}")
 
+    # 學測考古題專區：歷屆試題索引（連到大考中心官網），可選擇對應站內題庫（bank: "<unit_id>/<bank key>"）
+    past = None
+    past_path = os.path.join(DATA, "past_exams.json")
+    if os.path.exists(past_path):
+        past = load(past_path)
+        bank_keys = {f"{q['unit_id']}/{b['key']}" for s in subjects for q in s["questions"] for b in q["banks"]}
+        seen_past = set()
+        for e in past["exams"]:
+            if e["id"] in seen_past:
+                errors.append(f"past_exams.json: id 重複 {e['id']}")
+            seen_past.add(e["id"])
+            for k in ("paper", "answer", "sheet", "rubric"):
+                if e.get(k) and not e[k].startswith("https://www.ceec.edu.tw/"):
+                    errors.append(f"past_exams.json {e['id']}: {k} 不是大考中心網址")
+            if e.get("bank") and e["bank"] not in bank_keys:
+                errors.append(f"past_exams.json {e['id']}: bank 指向不存在的題庫 {e['bank']}")
+
     for e in errors:
         print("ERROR", e)
     if errors:
@@ -110,6 +127,8 @@ def main():
         "issues": issues,
     }
     bundle = {"title": meta["title"], "subjects": subjects, "glossary": glossary}
+    if past:
+        bundle["pastExams"] = past
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
         f.write("// 由 tools/build_data.py 自動產生，請勿手動修改；請編輯 data/ 下的 JSON。\n")
@@ -121,6 +140,8 @@ def main():
         n_q = sum(len(b["questions"]) for q in s["questions"] for b in q["banks"])
         n_m = sum(1 for q in s["questions"] for b in q["banks"] if b.get("mixed"))
         print(f"{s['name']}：{len(s['knowledge'])} 單元、{n_t} 主題；{n_q} 題選擇題、{n_m} 組混合題")
+    if past:
+        print(f"考古題專區：{len(past['exams'])} 個年度（{sum(1 for e in past['exams'] if e.get('bank'))} 個可在站內作答）")
     print(f"名詞辭庫：{len(terms)} 個名詞，{sum(1 for t in terms if q_of[t['id']])} 個有對應題目；不建議用詞 {len(issues)} 處"
           + ("（執行 python3 tools/check_terms.py 查看）" if issues else ""))
     print(f"→ {os.path.relpath(OUT, ROOT)}")
