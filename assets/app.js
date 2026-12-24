@@ -4,7 +4,9 @@
  *       #/map[?s=科目&u=單元&f=中心名詞&c=s|m]  #/diagnose[?s=科目]
  *       #/kb[?s=科目&q=搜尋]  #/kb/<unit>[/<topic>]  #/slides/<unit>[/<第幾張>]  #/code/<code>
  *       #/practice[?s=|unit=|codes=|terms=|ids=]  #/practice/run
- *       #/exam[?s=]  #/exam/<unit>/<bankKey>  #/exam/run  #/review  #/stats
+ *       #/exam[?s=]  #/exam/<unit>/<bankKey>  #/exam/mock/<全真卷id>  #/exam/run  #/review  #/stats
+ *       #/mode/<gsat|ast>  切換「學測」與「分科測驗」
+ * 兩種考試的科目、單元、題目分開：進入某科的頁面會自動切到該科所屬的考試（見 setMode）。
  */
 (function () {
   "use strict";
@@ -33,24 +35,41 @@
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 
   // ---------- 索引 ----------
-  const SUBJECTS = D.subjects;
-  const subjectById = Object.fromEntries(SUBJECTS.map((s) => [s.id, s]));
-  const units = [];
-  SUBJECTS.forEach((s) => s.knowledge.forEach((u) => { u.subject = s.id; units.push(u); }));
-  const unitById = Object.fromEntries(units.map((u) => [u.id, u]));
-  const unitsOf = (sid) => units.filter((u) => u.subject === sid);
+  // ALL_* 為全站資料；沒有 ALL_ 前綴的 SUBJECTS、units、questions… 只含目前考試（學測或分科測驗），由 setMode 更新
+  const ALL_SUBJECTS = D.subjects;
+  const examOf = (s) => (s && s.exam) || "gsat";
+  const EXAMS = {
+    gsat: { id: "gsat", name: "學測", title: D.title, tip: "學測考點", notTested: "學測不考（選修）" },
+    ast: { id: "ast", name: "分科測驗", title: "分科測驗自然科複習", tip: "分科考點", notTested: "課綱註明不涉及的內容" },
+  };
+  const subjectById = Object.fromEntries(ALL_SUBJECTS.map((s) => [s.id, s]));
+  const ALL_UNITS = [];
+  ALL_SUBJECTS.forEach((s) => s.knowledge.forEach((u) => { u.subject = s.id; ALL_UNITS.push(u); }));
+  const unitById = Object.fromEntries(ALL_UNITS.map((u) => [u.id, u]));
+  const unitsOf = (sid) => ALL_UNITS.filter((u) => u.subject === sid);
   const codeInfo = {};
-  SUBJECTS.forEach((s) => s.curriculum.codes.forEach((c) => (codeInfo[c.code] = { ...c, subject: s.id, official: s.curriculum.official !== false, topics: [], questions: [], mixed: [] })));
+  ALL_SUBJECTS.forEach((s) => s.curriculum.codes.forEach((c) => (codeInfo[c.code] = { ...c, subject: s.id, official: s.curriculum.official !== false, topics: [], questions: [], mixed: [] })));
   const topicById = {};
-  units.forEach((u) => u.topics.forEach((t) => {
+  ALL_UNITS.forEach((u) => u.topics.forEach((t) => {
     topicById[t.id] = { ...t, unit: u };
     t.codes.forEach((c) => codeInfo[c] && codeInfo[c].topics.push(topicById[t.id]));
   }));
 
-  const questions = []; // 選擇題
-  const mixeds = []; // 混合題組
+  const ALL_QUESTIONS = []; // 選擇題
+  const ALL_MIXEDS = []; // 混合題組
   const banks = []; // 每份題庫
-  SUBJECTS.forEach((s) => s.questions.forEach((file) => {
+  const mocks = []; // 分科測驗全真模擬試題（整份考卷，題目跨單元）
+  const addQuestion = (q, base, codes) => {
+    Object.assign(q, base, { codes: splitCodes(codes) });
+    ALL_QUESTIONS.push(q);
+    q.codes.forEach((c) => codeInfo[c] && codeInfo[c].questions.push(q));
+  };
+  const addMixed = (m, base) => {
+    Object.assign(m, base, { codes: splitCodes(m.code) });
+    ALL_MIXEDS.push(m);
+    m.codes.forEach((c) => codeInfo[c] && codeInfo[c].mixed.push(m));
+  };
+  ALL_SUBJECTS.forEach((s) => s.questions.forEach((file) => {
     file.banks.forEach((bank) => {
       const P = bank.points || BANK_PROFILE[bank.key[0]] || BANK_PROFILE.M;
       const singles = bank.questions.filter((q) => q.type === "單選");
@@ -59,21 +78,55 @@
       // 題組：多題共用的情境（文字＋表格），題目以 group 欄位指向題庫的 groups
       const groupById = Object.fromEntries((bank.groups || []).map((g) => [g.id, g]));
       [...singles, ...multis].forEach((q) => {
-        Object.assign(q, { subject: s.id, unitId: file.unit_id, bankKey: bank.key, bankName: bank.name, codes: splitCodes(q.code), ctx: groupById[q.group] || null });
-        questions.push(q);
-        q.codes.forEach((c) => codeInfo[c] && codeInfo[c].questions.push(q));
+        addQuestion(q, { subject: s.id, unitId: file.unit_id, bankKey: bank.key, bankName: bank.name, ctx: groupById[q.group] || null }, q.code);
       });
-      if (bank.mixed) {
-        const m = bank.mixed;
-        Object.assign(m, { subject: s.id, unitId: file.unit_id, bankKey: bank.key, bankName: bank.name, points: P.mixed, codes: splitCodes(m.code) });
-        mixeds.push(m);
-        m.codes.forEach((c) => codeInfo[c] && codeInfo[c].mixed.push(m));
-      }
+      if (bank.mixed) addMixed(bank.mixed, { subject: s.id, unitId: file.unit_id, bankKey: bank.key, bankName: bank.name, points: P.mixed });
     });
   }));
-  const qById = Object.fromEntries(questions.map((q) => [q.id, q]));
-  const mixedById = Object.fromEntries(mixeds.map((m) => [m.id, m]));
-  const subjectsWithQ = SUBJECTS.filter((s) => questions.some((q) => q.subject === s.id));
+  // 全真模擬試題：questions 為第壹部分；mixeds 為第貳部分，每組的 parts 可混合選擇題（有 options）與非選擇題
+  ALL_SUBJECTS.forEach((s) => (s.mocks || []).forEach((mk) => {
+    mocks.push(Object.assign(mk, { subject: s.id }));
+    const groupById = Object.fromEntries((mk.groups || []).map((g) => [g.id, g]));
+    mk.questions.forEach((q) => addQuestion(q, { subject: s.id, unitId: q.unit, mockId: mk.id, pts: q.sec ? mk.points.set : q.type === "單選" ? mk.points.single : mk.points.multi, ctx: groupById[q.group] || null }, q.code));
+    mk.mixeds.forEach((m) => {
+      // points 只列非選擇題的配分（自評）；選擇題小題由系統計分，記為 0
+      addMixed(m, { subject: s.id, unitId: m.unit, mockId: mk.id, points: m.parts.map((p) => (p.options ? 0 : p.pts)) });
+      m.parts.filter((p) => p.options).forEach((p) => addQuestion(p, { subject: s.id, unitId: p.unit || m.unit, mockId: mk.id, mixedId: m.id, ctx: m }, p.code || m.code));
+    });
+  }));
+  const qById = Object.fromEntries(ALL_QUESTIONS.map((q) => [q.id, q]));
+  const mixedById = Object.fromEntries(ALL_MIXEDS.map((m) => [m.id, m]));
+
+  // ---------- 考試別（學測／分科測驗） ----------
+  const MODE_KEY = "sci-mode";
+  const ALL_TERMS = (D.glossary || { terms: [] }).terms;
+  let MODE = "gsat", SUBJECTS, units, questions, mixeds, subjectsWithQ, TERMS;
+  const inMode = (x) => !!x && examOf(subjectById[x.subject]) === MODE;
+  function setMode(m) {
+    MODE = EXAMS[m] && ALL_SUBJECTS.some((s) => examOf(s) === m) ? m : "gsat";
+    try { localStorage.setItem(MODE_KEY, MODE); } catch (e) { /* 忽略 */ }
+    SUBJECTS = ALL_SUBJECTS.filter((s) => examOf(s) === MODE);
+    units = ALL_UNITS.filter(inMode);
+    questions = ALL_QUESTIONS.filter(inMode);
+    mixeds = ALL_MIXEDS.filter(inMode);
+    TERMS = ALL_TERMS.filter(inMode);
+    subjectsWithQ = SUBJECTS.filter((s) => questions.some((q) => q.subject === s.id));
+    document.querySelectorAll("[data-mode]").forEach((a) => { a.classList.toggle("active", a.dataset.mode === MODE); a.setAttribute("aria-current", a.dataset.mode === MODE); });
+  }
+  setMode((() => { try { return localStorage.getItem(MODE_KEY); } catch (e) { return null; } })() || "gsat");
+  /** 由網址判斷頁面屬於哪個考試；看不出來時回傳 null（維持目前的考試）。 */
+  function modeOfRoute(parts, params) {
+    const [p, a, b] = parts;
+    let s = subjectById[params.s] || (unitById[params.unit || params.u] && subjectById[unitById[params.unit || params.u].subject]);
+    if (!s && (p === "kb" || p === "slides" || p === "exam") && unitById[a]) s = subjectById[unitById[a].subject];
+    if (!s && p === "code" && codeInfo[a]) s = subjectById[codeInfo[a].subject];
+    if (!s && p === "terms" && a) s = subjectById[(ALL_TERMS.find((t) => t.id === a) || {}).subject];
+    if (!s && p === "exam" && a === "mock") s = subjectById[(mocks.find((m) => m.id === b) || {}).subject];
+    if (!s && params.f) s = subjectById[(ALL_TERMS.find((t) => t.id === params.f) || {}).subject];
+    if (!s && params.codes) s = subjectById[(codeInfo[params.codes.split(",")[0]] || {}).subject];
+    if (!s && params.ids) s = subjectById[(qById[params.ids.split(",")[0]] || {}).subject];
+    return s ? examOf(s) : null;
+  }
 
   // ---------- 儲存 ----------
   const STORE_KEY = "sci-review-v1";
@@ -115,7 +168,7 @@
   const sessionSet = (k, v) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 忽略 */ } };
 
   // ---------- 評分 ----------
-  // 單選：對 1、錯 0；多選：依學測規則，錯 1 個選項 0.6、錯 2 個 0.2、更多或未作答 0
+  // 單選：對 1、錯 0；多選：依大考中心規則（學測、分科測驗相同），錯 1 個選項 0.6、錯 2 個 0.2、更多或未作答 0
   function grade(q, picked) {
     const sel = new Set(picked || []);
     if (q.type === "單選") return sel.size === 1 && sel.has(q.answer) ? 1 : 0;
@@ -284,12 +337,13 @@
   // ---------- 首頁 ----------
   function viewHome() {
     const acc = accuracyOf(questions);
-    const wrongN = Object.keys(store.wrong).filter((id) => qById[id]).length;
+    const wrongN = Object.keys(store.wrong).filter((id) => inMode(qById[id])).length;
     const nTopics = units.reduce((a, u) => a + u.topics.length, 0);
     app.innerHTML = `
       <section class="card hero">
-        <h1>${esc(D.title)}</h1>
-        <p class="muted">依 108 課綱部定必修物理、化學、生物、地球科學編寫，並附跨科統整與探究實作。先讀知識庫建立觀念，再分科刷題，最後用跨科模擬試題檢驗。每題都標註學習內容，答錯可直接跳回相關知識點。</p>
+        <h1>${esc(EXAMS[MODE].title)}</h1>
+        <p class="muted">${MODE === "ast" ? "依 108 課綱加深加廣選修物理、化學、生物編寫，知識庫以選修課程分單元，並對照課綱官方代碼。先讀知識庫，再分單元刷題，最後用 80 分鐘、滿分 100 分的全真模擬試題檢驗。分科測驗也考部定必修，必修內容請切換到「學測」複習。"
+          : "依 108 課綱部定必修物理、化學、生物、地球科學編寫，並附跨科統整與探究實作。先讀知識庫建立觀念，再分科刷題，最後用跨科模擬試題檢驗。每題都標註學習內容，答錯可直接跳回相關知識點。"}</p>
         <div class="row" style="margin-top:12px">
           <a class="btn primary" href="#/practice">開始刷題</a>
           <a class="btn" href="#/kb">讀知識庫</a>
@@ -334,7 +388,7 @@
       ${t.formulas && t.formulas.length ? `<div class="box formula"><h4>公式</h4>${t.formulas.map((f) => `<div><strong>${md(f.name)}</strong>：${md(f.expr)}</div>`).join("")}</div>` : ""}
       ${t.misconceptions && t.misconceptions.length ? `<div class="box mis"><h4>常見迷思</h4>${t.misconceptions.map((m) => `<div class="mis-item"><div class="w">✗ ${hi(md(m.wrong))}</div><div class="r">✓ ${hi(md(m.right))}</div></div>`).join("")}</div>` : ""}
       ${termsOfTopic[t.id] ? `<div class="gl-intopic small"><span class="muted">本主題名詞：</span>${termChips(termsOfTopic[t.id])}</div>` : ""}
-      ${t.exam_tips && t.exam_tips.length ? `<div class="box tip"><h4>學測考點</h4>${t.exam_tips.map((x) => `<div>${hi(md(x))}</div>`).join("")}</div>` : ""}
+      ${t.exam_tips && t.exam_tips.length ? `<div class="box tip"><h4>${EXAMS[examOf(subjectById[t.unit.subject])].tip}</h4>${t.exam_tips.map((x) => `<div>${hi(md(x))}</div>`).join("")}</div>` : ""}
       ${qs.length ? `<div class="row small" style="margin-top:10px"><span class="muted">相關題目 ${qs.length} 題，已作答 ${a.done} 題${a.done ? `，正確 ${a.correct} 題` : ""}</span><span class="spacer"></span>
         <a class="btn sm" href="#/practice?codes=${encodeURIComponent(t.codes.join(","))}">練習這個主題</a></div>` : ""}
     </section>`;
@@ -353,7 +407,7 @@
     const shown = sid ? [subjectById[sid]] : SUBJECTS;
     let body;
     if (query) {
-      const hits = Object.values(topicById).filter((t) => (!sid || t.unit.subject === sid) && topicText(t).includes(query));
+      const hits = Object.values(topicById).filter((t) => (sid ? t.unit.subject === sid : inMode(t.unit)) && topicText(t).includes(query));
       body = `<h2>搜尋「${esc(query)}」：${hits.length} 個主題</h2>` +
         (hits.length ? hits.map((t) => `<div class="muted small">${esc(unitLabel(t.unit))}</div>${topicHtml(t, query)}`).join("") : `<div class="empty">找不到相關內容，試試其他關鍵字（例如：加速度、莫耳、DNA、板塊）。</div>`);
     } else {
@@ -367,13 +421,14 @@
           <div class="row small" style="margin-top:8px"><a class="btn sm" href="#/slides/${u.id}">▶ 投影片</a><a class="btn sm" href="${pptHref(u.id)}" download>下載 PPT</a></div>
         </div>`).join("")}</div>`).join("") +
         (sid ? `<h2>學習內容總覽</h2><div class="card">${codeIndexHtml(subjectById[sid])}</div>
-          ${subjectById[sid].curriculum.not_tested ? `<h2>學測不考（選修）</h2><div class="card small"><ul style="padding-left:1.2em;margin:0">${subjectById[sid].curriculum.not_tested.map((x) => `<li>${md(x)}</li>`).join("")}</ul></div>` : ""}`
-          : `<p class="small muted" style="margin-top:20px">選擇上方的科目，可看到該科的學習內容總覽與「學測不考」清單。</p>`);
+          ${subjectById[sid].curriculum.not_tested ? `<h2>${EXAMS[MODE].notTested}</h2><div class="card small"><ul style="padding-left:1.2em;margin:0">${subjectById[sid].curriculum.not_tested.map((x) => `<li>${md(x)}</li>`).join("")}</ul></div>` : ""}`
+          : `<p class="small muted" style="margin-top:20px">選擇上方的科目，可看到該科的學習內容總覽與「${EXAMS[MODE].notTested}」清單。</p>`);
     }
     app.innerHTML = `
       <h1>知識庫</h1>
-      <p class="muted">依科目與單元整理的重點、公式、常見迷思與學測考點。每個單元都可以「投影片播放」，或下載 PPT 檔上課使用。</p>
+      <p class="muted">依科目與單元整理的重點、公式、常見迷思與${EXAMS[MODE].tip}。每個單元都可以「投影片播放」，或下載 PPT 檔上課使用。</p>
       ${subjectTabs("#/kb", sid)}
+      ${sid && subjectById[sid].base && subjectById[subjectById[sid].base] ? `<p class="small">分科測驗也考部定必修，必修內容請看 <a href="#/kb?s=${subjectById[sid].base}">學測「${esc(subjectById[subjectById[sid].base].name)}」知識庫</a>。</p>` : ""}
       <div class="card"><input type="search" id="kbSearch" placeholder="搜尋${sid ? subjectById[sid].name : "全部科目"}的知識點" value="${esc(query)}" aria-label="搜尋知識庫"></div>
       ${body}`;
     const input = document.getElementById("kbSearch");
@@ -606,18 +661,17 @@
   // 資料：D.glossary.terms（由 tools/build_data.py 從 data/<科目>/glossary.json 產生，含自動比對的題目 q 與主題 t）
   // 關係欄位 broader／prereq／related／contrast 為之後的「概念網絡」與「解題缺陷診斷」預留。
   const GL = D.glossary || { terms: [], issues: [] };
-  const TERMS = GL.terms;
-  const termById = Object.fromEntries(TERMS.map((t) => [t.id, t]));
-  const SUBJ_SHORT = { phys: "物", chem: "化", bio: "生", earth: "地", int: "跨" };
+  const termById = Object.fromEntries(ALL_TERMS.map((t) => [t.id, t]));
+  const SUBJ_SHORT = { phys: "物", chem: "化", bio: "生", earth: "地", int: "跨", aphys: "選物", achem: "選化", abio: "選生" };
   const termsOfTopic = {}, termsOfQ = {};
-  TERMS.forEach((t) => {
+  ALL_TERMS.forEach((t) => {
     t.topics.forEach((tp) => (termsOfTopic[tp] = termsOfTopic[tp] || []).push(t));
     t.q.forEach((qid) => (termsOfQ[qid] = termsOfQ[qid] || []).push(t));
   });
   // 反向關係：A 的 broader 是 B ⇒ B 的下位概念有 A；A 的 prereq 是 B ⇒ B 是 A 的先備
   const narrowerOf = {}, nextOf = {}, relatedOf = {}, contrastOf = {};
   const addTo = (m, k, v) => { (m[k] = m[k] || new Set()).add(v); };
-  TERMS.forEach((t) => {
+  ALL_TERMS.forEach((t) => {
     (t.broader || []).forEach((b) => addTo(narrowerOf, b, t.id));
     (t.prereq || []).forEach((p) => addTo(nextOf, p, t.id));
     (t.related || []).forEach((r) => { addTo(relatedOf, t.id, r); addTo(relatedOf, r, t.id); });
@@ -690,7 +744,7 @@
       <div>${groups[k].map((t) => `<div class="gl-ientry"><a href="#/terms/${encodeURIComponent(t.id)}">${esc(t.en)}</a> <span class="muted">${md(t.term)}</span><span class="gl-refs">${t.topics.map(termRef).join("")}</span></div>`).join("")}</div></div>`).join("")}</div>`;
   }
   function glossaryCheck(sid) {
-    const issues = GL.issues.filter((i) => !sid || i.subject === sid);
+    const issues = GL.issues.filter((i) => (sid ? i.subject === sid : inMode(i)));
     const rows = TERMS.filter((t) => (!sid || t.subject === sid) && ((t.avoid && t.avoid.length) || (t.aliases && t.aliases.length)));
     const where = (i) => i.kind === "question" ? (qById[i.id] ? `<a href="#/practice?ids=${encodeURIComponent(i.id)}">${esc(i.id)}</a>` : esc(i.id))
       : i.kind === "topic" && topicById[i.id] ? `<a href="#/kb/${topicById[i.id].unit.id}/${i.id}">${esc(topicById[i.id].title)}</a>` : esc(i.id);
@@ -790,7 +844,7 @@
         <div class="row"><span class="muted small">${qs.length ? `選擇題 ${qs.length} 題，已作答 ${a.done} 題${a.done ? `，正確 ${a.correct} 題` : ""}` : "尚無選擇題"}${ms.length ? `；混合題 ${ms.length} 組` : ""}（依題幹、選項自動比對）</span><span class="spacer"></span>
           ${qs.length ? `<a class="btn sm primary" href="#/practice?terms=${encodeURIComponent(t.id)}">練習這 ${qs.length} 題</a>` : ""}</div>
         ${qs.length ? `<ul class="small gl-qlist">${qs.slice(0, 30).map((q) => { const st = store.attempts[q.id]; return `<li>${subjChip(q.subject)} ${levelChip(q.level)} ${shortStem(q.stem, 70)} <span class="muted">${esc(q.id)}${st ? (st.last === 1 ? "・✓" : "・✗") : ""}</span></li>`; }).join("")}${qs.length > 30 ? `<li class="muted">…另有 ${qs.length - 30} 題</li>` : ""}</ul>` : ""}
-        ${ms.length ? `<div class="small" style="margin-top:6px">混合題：${ms.map((m) => `${esc(m.title || m.id)}（<a href="#/exam/${m.unitId}/${encodeURIComponent(m.bankKey)}">${esc(m.bankName)}卷</a>）`).join("、")}</div>` : ""}
+        ${ms.length ? `<div class="small" style="margin-top:6px">混合題：${ms.map((m) => `${esc(m.title || m.id)}（<a href="${m.mockId ? `#/exam/mock/${encodeURIComponent(m.mockId)}` : `#/exam/${m.unitId}/${encodeURIComponent(m.bankKey)}`}">${esc(m.mockId ? mocks.find((x) => x.id === m.mockId).name : m.bankName + "卷")}</a>）`).join("、")}</div>` : ""}
       </div>`;
     const svg = app.querySelector(".cmap");
     if (svg) bindConceptSvg(svg, (id) => { if (id && id !== t.id) location.hash = `#/terms/${encodeURIComponent(id)}`; });
@@ -798,10 +852,10 @@
 
   // ---------- 知識面（概念圖）與缺陷診斷：計算見 assets/concepts.js ----------
   const CN = window.SciConcepts;
-  const GRAPH = CN.buildGraph(TERMS);
+  const GRAPH = CN.buildGraph(ALL_TERMS);
   const LV_NAME = Object.fromEntries(CN.LEVELS.map((l) => [l.key, l.name]));
   const EDGE_NAME = { prereq: "先備 → 延伸", broader: "下位 → 上位", contrast: "易混淆", related: "相關" };
-  const masteryNow = () => CN.mastery(TERMS, store.attempts);
+  const masteryNow = () => CN.mastery(ALL_TERMS, store.attempts);
   const pctStr = (x) => (x === null || x === undefined ? "—" : Math.round(x * 100) + "%");
   const lvChip = (m) => `<span class="lv-badge lv-${m.level}">${LV_NAME[m.level]}${m.done ? " " + pctStr(m.score) : ""}</span>`;
   const primaryUnit = (t) => (topicById[t.topics[0]] ? topicById[t.topics[0]].unit : null);
@@ -903,7 +957,7 @@
     mapState.color = color;
     const M = masteryNow();
     const focus = termById[params.f] ? params.f : "";
-    const sid = subjectById[params.s] ? params.s : focus ? "" : "chem";
+    const sid = subjectById[params.s] ? params.s : focus ? "" : MODE === "ast" ? "achem" : "chem";
     const uid = unitById[params.u] && (!sid || unitById[params.u].subject === sid) ? params.u : "";
     let ids, faded = new Set(), groups = null, groupCount = 0, title;
     if (focus) {
@@ -989,7 +1043,7 @@
   function viewDiagnose(params) {
     const sid = subjectById[params.s] ? params.s : "";
     const M = masteryNow();
-    const inSub = (id) => !sid || termById[id].subject === sid;
+    const inSub = (id) => (sid ? termById[id].subject === sid : inMode(termById[id]));
     const items = CN.diagnose(GRAPH, M).filter((it) => inSub(it.id));
     const practiced = TERMS.filter((t) => inSub(t.id) && M[t.id].done);
     const count = (k) => TERMS.filter((t) => inSub(t.id) && M[t.id].level === k).length;
@@ -1077,7 +1131,7 @@
     const isOn = (u) => (params.unit ? u.id === params.unit : params.s ? u.subject === params.s : true);
     app.innerHTML = `
       <h1>刷題練習</h1>
-      <p class="muted">一次一題，作答後立即顯示答案與詳解。多選題依學測規則計分：錯 1 個選項得 60%，錯 2 個得 20%。</p>
+      <p class="muted">一次一題，作答後立即顯示答案與詳解。多選題依大考中心規則計分：錯 1 個選項得 60%，錯 2 個得 20%。</p>
       <form class="card" id="pf">
         <fieldset><legend>單元</legend>
           ${subjectsWithQ.map((s) => `<div class="unit-group">
@@ -1188,20 +1242,20 @@
   // 題組情境：第一次出現時完整顯示；同一份試卷後面的題目只顯示「見第 n 題」並可展開再看一次
   function groupHtml(q, o) {
     const g = q.ctx;
-    if (!g) return "";
+    if (!g || o.noCtx) return "";
     const body = `<p>${stemHtml(g.intro)}</p>${qImage(g)}${dataTable(g.table, hlOn())}${tipsHtml(g, o.hideInsights)}`;
     if (o.groupRef) return `<details class="q-group ref"><summary>題組「${md(g.title)}」：情境與第 ${o.groupRef} 題相同（點此再看一次）</summary>${body}</details>`;
-    return `<div class="q-group"><div class="q-group-title">題組｜${md(g.title)}</div>${body}</div>`;
+    return `<div class="q-group"><div class="q-group-title">題組｜${md(g.title.replace("混合題：", ""))}</div>${body}</div>`;
   }
   // 清單中顯示的題目摘要：題組題的題幹常只寫「依上文」，前面加上題組名稱
-  const qSummary = (q, n) => (q.ctx ? `［${plain(q.ctx.title)}］` : "") + plain(q.stem).slice(0, n);
+  const qSummary = (q, n) => (q.ctx ? `［${plain(q.ctx.title).replace("混合題：", "")}］` : "") + plain(q.stem).slice(0, n);
   function questionHtml(q, picked, reveal, o) {
     const pickedSet = picked instanceof Set ? picked : new Set(picked || []);
     return `${groupHtml(q, o)}<div class="q-head">
         ${subjChip(q.subject)}<span class="chip">${q.type}</span>${levelChip(q.level)}<span class="chip">${esc(unitById[q.unitId] ? unitById[q.unitId].title : q.unitId)}</span>
         ${codeChips(q.codes)}<span class="muted small">${esc(q.id)}</span>
       </div>
-      <div class="q-stem">${o.num ? `<span class="q-num">${o.num}.</span>` : ""}${stemHtml(q.stem)}</div>
+      <div class="q-stem">${o.num ? `<span class="q-num">${o.num}.</span>` : ""}${stemHtml(q.stem)}${o.pts ? `<span class="muted">（${o.pts} 分）</span>` : ""}</div>
       ${qImage(q)}${dataTable(q.table, hlOn())}${tipsHtml(q, o.hideInsights)}
       ${q.type === "多選" && !reveal ? `<div class="small muted" style="margin-bottom:6px">多選題：可選一個或多個選項。</div>` : ""}
       <div class="opts" data-q="${esc(q.id)}">${q.options.map((op, i) => {
@@ -1273,6 +1327,7 @@
 
   // ---------- 模擬試題 ----------
   function viewExamList(params) {
+    if (MODE === "ast") return viewMockList(params);
     const sid = subjectById[params.s] ? params.s : "";
     const bestOf = (id) => store.exams.filter((e) => e.id === id).reduce((m, e) => Math.max(m, pct(e.score, e.max)), -1);
     const shown = (sid ? [subjectById[sid]] : SUBJECTS).filter((s) => banks.some((b) => b.subject === s.id));
@@ -1308,6 +1363,37 @@
       if (!ss.length) return;
       buildMixExam(ss, fd.get("mode"));
     });
+  }
+  // 分科測驗：整份全真模擬試題（題型、題數與配分比照大考中心近年試題）
+  function viewMockList(params) {
+    const sid = subjectById[params.s] ? params.s : "";
+    const shown = (sid ? [subjectById[sid]] : SUBJECTS).filter((s) => mocks.some((m) => m.subject === s.id));
+    const best = (id) => store.exams.filter((e) => e.id === `mock/${id}`).reduce((m, e) => Math.max(m, pct(e.score, e.max)), -1);
+    const partTotal = (m) => m.mixeds.reduce((a, x) => a + x.parts.reduce((b, p) => b + p.pts, 0), 0);
+    app.innerHTML = `
+      <h1>分科測驗模擬試題</h1>
+      <p class="muted">每回都是整份考卷：考試時間 80 分鐘，滿分 100 分，題型與配分比照大考中心近年的分科測驗。選擇題自動計分；非選擇題交卷後對照參考答案與評分規準自評。題目都是本站原創，不是歷屆試題。</p>
+      ${subjectTabs("#/exam", sid, SUBJECTS.filter((s) => mocks.some((m) => m.subject === s.id)))}
+      ${shown.map((s) => `<h2 class="subj-head" style="--sc:${s.color}">${esc(s.name)}</h2>
+        <div class="grid">${mocks.filter((m) => m.subject === s.id).map((m) => {
+          const b = best(m.id), p2 = partTotal(m), nQ = m.questions.length + m.mixeds.reduce((a, x) => a + x.parts.length, 0);
+          return `<div class="card"><h3 style="margin:0 0 4px">${esc(m.name)}</h3>
+            <p class="small muted">${esc(m.note || "")}</p>
+            <ul class="small" style="padding-left:1.2em;margin:4px 0 10px"><li>第壹部分　選擇題 ${m.questions.length} 題，${100 - p2} 分</li><li>第貳部分　混合題或非選擇題 ${m.mixeds.length} 個題組，${p2} 分</li><li>共 ${nQ} 題</li></ul>
+            <div class="row"><a class="btn primary sm" href="#/exam/mock/${encodeURIComponent(m.id)}">開始作答</a>${b >= 0 ? `<span class="muted small">最佳 ${b}%</span>` : ""}</div></div>`;
+        }).join("")}</div>`).join("") || `<div class="empty card">題庫建置中。</div>`}
+      <p class="small muted" style="margin-top:16px">想針對單元練習，請到<a href="#/practice">刷題練習</a>，可以依選修單元、難度與題型選題。</p>
+      ${store.exams.length ? `<h2>最近的考試紀錄</h2><div class="card">${examHistoryHtml(8)}</div>` : ""}`;
+  }
+  function startMock(id) {
+    const m = mocks.find((x) => x.id === id);
+    if (!m) return notFound();
+    const cur = sessionGet("exam");
+    if (cur && cur.id === `mock/${id}` && !cur.submitted) { location.replace("#/exam/run"); return; }
+    const items = [...m.questions, ...m.mixeds.flatMap((x) => x.parts.filter((p) => p.options))].map((q) => ({ id: q.id, pts: q.pts }));
+    sessionSet("exam", { id: `mock/${id}`, title: `${subjectById[m.subject].name}模擬試題（${m.name}）`, items, mixed: m.mixeds.map((x) => x.id),
+      minutes: m.minutes, start: Date.now(), answers: {}, mixedText: {}, submitted: false });
+    location.replace("#/exam/run");
   }
   function examHistoryHtml(n) {
     return `<table class="list"><thead><tr><th>日期</th><th>試卷</th><th>得分</th><th>用時</th></tr></thead><tbody>${store.exams.slice(-n).reverse().map((e) =>
@@ -1366,20 +1452,26 @@
   function viewExamRun() {
     const ex = sessionGet("exam");
     if (!ex) { location.hash = "#/exam"; return; }
-    const singles = ex.items.filter((it) => qById[it.id] && qById[it.id].type === "單選");
-    const multis = ex.items.filter((it) => qById[it.id] && qById[it.id].type === "多選");
+    // 第貳部分的選擇題小題跟著題組出現，不放進前面的單選、多選；sec 有值的題目自成一段（例如生物的閱讀與實驗題組）
+    const known = ex.items.filter((it) => qById[it.id]);
+    const front = known.filter((it) => !qById[it.id].mixedId && !qById[it.id].sec);
+    const singles = front.filter((it) => qById[it.id].type === "單選");
+    const multis = front.filter((it) => qById[it.id].type === "多選");
+    const secs = [...new Set(known.map((it) => qById[it.id].sec).filter(Boolean))].map((name) => ({ name, items: known.filter((it) => qById[it.id].sec === name) }));
+    const ptsOf = Object.fromEntries(known.map((it) => [it.id, it.pts]));
+    const noOf = {}; // 選擇題 id → 卷面題號
     const mxs = ex.mixed.map((id) => mixedById[id]).filter(Boolean);
     const S = ex.submitted;
     let n = 0;
     const groupFirst = {};
     const qBlock = (it) => {
-      const q = qById[it.id]; n++;
+      const q = qById[it.id]; n++; noOf[q.id] = n;
       const picked = ex.answers[q.id] || [];
       const r = S ? grade(q, picked) : null;
       const groupRef = q.group && groupFirst[q.group];
       if (q.group && !groupRef) groupFirst[q.group] = n;
       return `<div class="exam-q" id="eq-${n}">
-        ${questionHtml(q, picked, S ? q.answer : null, { num: n, interactive: !S, hideInsights: !S, groupRef })}
+        ${questionHtml(q, picked, S ? q.answer : null, { num: n, interactive: !S, hideInsights: !S, groupRef, noCtx: !!q.mixedId, pts: q.mixedId ? it.pts : 0 })}
         ${S ? `<div class="small" style="margin-top:6px"><strong>得分 ${+(r * it.pts).toFixed(1)} / ${it.pts}</strong></div>${resultHtml(q, r)}` : ""}
       </div>`;
     };
@@ -1387,11 +1479,14 @@
     // 題號依卷面順序：單選 → 多選 → 混合題
     const singlesHtml = singles.map(qBlock).join("");
     const multisHtml = multis.map(qBlock).join("");
+    const secsHtml = secs.map((s) => s.items.map(qBlock).join(""));
+    const mixedMc = known.filter((it) => qById[it.id].mixedId).reduce((a, it) => a + it.pts, 0);
     let mixedHtml = "";
     mxs.forEach((m) => {
       mixedHtml += `<div class="exam-q"><div class="q-head">${subjChip(m.subject)}${levelChip(m.level)}${codeChips(m.codes)}<span class="muted small">${esc(m.id)}</span></div>
         <h3>${md(m.title.replace("混合題：", ""))}</h3><p>${stemHtml(m.intro)}</p>${qImage(m)}${dataTable(m.table, hlOn())}${tipsHtml(m, !S)}
         ${m.parts.map((p, i) => {
+          if (p.options) return `<div class="mixed-part">${qBlock({ id: p.id, pts: ptsOf[p.id] ?? p.pts })}</div>`;
           n++;
           const key = `${m.id}#${i}`, val = ex.mixedText[key] || "";
           const self = (ex.selfScore || {})[key];
@@ -1410,13 +1505,13 @@
     const max = ex.items.reduce((a, it) => a + it.pts, 0) + mixedTotal;
     const singlePts = singles[0] ? singles[0].pts : 0, multiPts = multis[0] ? multis[0].pts : 0;
     let secNo = 0; // 章節編號依實際出現的部分遞增（只有混合題的試卷從「一」開始）
-    const sec = () => ["一", "二", "三"][secNo++];
+    const sec = () => ["一", "二", "三", "四", "五"][secNo++];
     app.innerHTML = `
       <div class="small"><a href="#/exam">模擬試題</a></div>
       <h1>${esc(ex.title)}</h1>
       ${hlBar()}
       ${S ? `<div class="card"><div class="score-big">${+(auto + selfSum).toFixed(1)} <span class="muted" style="font-size:1rem">/ ${max}</span></div>
-        <div class="muted">選擇題 ${+auto.toFixed(1)} 分${mixedTotal ? `＋混合題自評 ${selfSum} 分（共 ${mixedTotal} 分）` : ""}・用時 ${Math.round((ex.end - ex.start) / 60000)} 分鐘</div>
+        <div class="muted">選擇題 ${+auto.toFixed(1)} 分${mixedTotal ? `＋${ex.id.startsWith("mock/") ? "非選擇題" : "混合題"}自評 ${selfSum} 分（共 ${mixedTotal} 分）` : ""}・用時 ${Math.round((ex.end - ex.start) / 60000)} 分鐘</div>
         ${submitStatusHtml(ex.submitId)}
         <div class="row" style="margin-top:10px"><a class="btn" href="#/exam">回試卷列表</a><button class="btn" id="retake">重新作答</button><a class="btn" href="#/review">錯題本</a></div></div>`
       : `<p class="muted small">建議作答時間 ${ex.minutes} 分鐘。作答會自動暫存，重新整理頁面不會遺失。</p>`}
@@ -1424,11 +1519,12 @@
         ${singles.length ? `<div class="exam-sec"><h2 style="margin-top:0">${sec()}、單選題（每題 ${singlePts} 分，共 ${singlePts * singles.length} 分）</h2>${singlesHtml}</div>` : ""}
         ${multis.length ? `<div class="exam-sec"><h2>${sec()}、多選題（每題 ${multiPts} 分，共 ${multiPts * multis.length} 分）</h2>
           <p class="small muted">每題有 5 個選項，至少有 1 個正確。所有選項均答對得全部分數；答錯 1 個選項得 60%；答錯 2 個得 20%；答錯多於 2 個或未作答得 0 分。</p>${multisHtml}</div>` : ""}
-        ${mxs.length ? `<div class="exam-sec"><h2>${sec()}、混合題（共 ${mixedTotal} 分）</h2>${mixedHtml}</div>` : ""}
+        ${secs.map((s, i) => `<div class="exam-sec"><h2>${sec()}、${esc(s.name)}（每題 ${s.items[0].pts} 分，共 ${s.items.reduce((a, it) => a + it.pts, 0)} 分）</h2><p class="small muted">題型標示在每題前面；多選題計分方式同上。</p>${secsHtml[i]}</div>`).join("")}
+        ${mxs.length ? `<div class="exam-sec"><h2>${sec()}、混合題${ex.id.startsWith("mock/") ? "或非選擇題" : ""}（共 ${mixedTotal + mixedMc} 分）</h2>${mixedHtml}</div>` : ""}
       </section>
       <div class="sticky-bar">
         <div class="sheet">${Array.from({ length: n }, (_, i) => {
-          const it = ex.items[i];
+          const it = known.find((x) => noOf[x.id] === i + 1);
           let cls = "";
           if (it) {
             const a = ex.answers[it.id] || [];
@@ -1441,14 +1537,14 @@
       </div>`;
 
     if (!S) {
-      ex.items.forEach((it, idx) => {
+      ex.items.forEach((it) => {
         const q = qById[it.id];
         if (!q) return;
         const picked = new Set(ex.answers[q.id] || []);
         bindOptions(q, picked, true, () => {
           ex.answers[q.id] = [...picked].sort();
           sessionSet("exam", ex);
-          const a = app.querySelector(`.sheet a[data-jump="${idx + 1}"]`);
+          const a = app.querySelector(`.sheet a[data-jump="${noOf[q.id]}"]`);
           if (a) a.classList.toggle("done", picked.size > 0);
         });
       });
@@ -1507,8 +1603,8 @@
 
   // ---------- 錯題本 ----------
   function viewReview() {
-    const wrongIds = Object.keys(store.wrong).filter((id) => qById[id]);
-    const starIds = Object.keys(store.star).filter((id) => qById[id] && !store.wrong[id]);
+    const wrongIds = Object.keys(store.wrong).filter((id) => inMode(qById[id]));
+    const starIds = Object.keys(store.star).filter((id) => inMode(qById[id]) && !store.wrong[id]);
     const group = (ids) => units.map((u) => ({ u, qs: ids.map((id) => qById[id]).filter((q) => q.unitId === u.id) })).filter((g) => g.qs.length);
     const listHtml = (ids, kind) => group(ids).map(({ u, qs }) => `<h3>${subjChip(u.subject)} ${esc(u.title)}（${qs.length}）</h3>${qs.map((q) => `
       <details class="card"><summary>${levelChip(q.level)} ${esc(qSummary(q, 70))}…</summary>
@@ -1538,7 +1634,7 @@
   // ---------- 學習紀錄 ----------
   function viewStats() {
     const acc = accuracyOf(questions);
-    const codeRows = Object.values(codeInfo).map((c) => ({ c, a: accuracyOf(c.questions) })).filter((x) => x.a.done)
+    const codeRows = Object.values(codeInfo).filter(inMode).map((c) => ({ c, a: accuracyOf(c.questions) })).filter((x) => x.a.done)
       .sort((x, y) => x.a.correct / x.a.done - y.a.correct / y.a.done);
     const hbar = (label, a, href) => `<div class="hbar"><div>${href ? `<a href="${href}">${label}</a>` : label}</div>
       <div class="track" title="已作答 ${a.done}/${a.total}"><div class="fill" style="width:${a.done ? pct(a.correct, a.done) : 0}%"></div></div>
@@ -1576,7 +1672,7 @@
       const blob = new Blob([JSON.stringify(store, null, 1)], { type: "application/json" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `學測自然複習紀錄_${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `自然科複習紀錄_${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
@@ -1605,6 +1701,9 @@
     const [path, qs] = raw.split("?");
     const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
     const params = parseQuery(qs);
+    if (parts[0] === "mode") { setMode(parts[1]); location.replace("#/"); return; }
+    const want = modeOfRoute(parts, params);
+    if (want && want !== MODE) setMode(want);
     clearInterval(timerHandle);
     document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === (parts[0] === "code" || parts[0] === "slides" ? "kb" : parts[0] === "map" ? "terms" : parts[0])));
     document.getElementById("nav").classList.remove("open");
@@ -1623,6 +1722,7 @@
       case "practice": parts[1] === "run" ? viewPracticeRun() : viewPracticeSetup(params); break;
       case "exam":
         if (parts[1] === "run") viewExamRun();
+        else if (parts[1] === "mock") startMock(parts[2]);
         else if (parts[1] && parts[2]) startBankExam(parts[1], parts[2]);
         else viewExamList(params);
         break;
@@ -1632,7 +1732,7 @@
       default: notFound();
     }
     const titles = { map: "概念圖", diagnose: "弱點診斷", terms: "名詞辭庫", kb: "知識庫", slides: "投影片", code: "學習內容", practice: "刷題練習", exam: "模擬試題", review: "錯題本", stats: "學習紀錄", me: "我的資料" };
-    document.title = (titles[parts[0]] ? titles[parts[0]] + "｜" : "") + D.title;
+    document.title = (titles[parts[0]] ? titles[parts[0]] + "｜" : "") + EXAMS[MODE].title;
     if (!keepScroll) window.scrollTo(0, 0);
   }
   document.getElementById("menuBtn").addEventListener("click", (e) => {

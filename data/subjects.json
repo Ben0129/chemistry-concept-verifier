@@ -5,6 +5,9 @@
     { "id": "chem", "name": "化學", "dir": "chemistry", "color": "#c2410c" },
     { "id": "bio", "name": "生物", "dir": "biology", "color": "#15803d" },
     { "id": "earth", "name": "地球科學", "dir": "earth", "color": "#7c3aed" },
-    { "id": "int", "name": "跨科統整", "dir": "integrated", "color": "#0e7490" }
+    { "id": "int", "name": "跨科統整", "dir": "integrated", "color": "#0e7490" },
+    { "id": "aphys", "name": "分科物理", "dir": "ast-physics", "color": "#1d4ed8", "exam": "ast", "base": "phys" },
+    { "id": "achem", "name": "分科化學", "dir": "ast-chemistry", "color": "#b45309", "exam": "ast", "base": "chem" },
+    { "id": "abio", "name": "分科生物", "dir": "ast-biology", "color": "#047857", "exam": "ast", "base": "bio" }
   ]
 }

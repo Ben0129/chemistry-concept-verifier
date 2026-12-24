@@ -153,7 +153,7 @@
       }
       if (t.exam_tips && t.exam_tips.length) {
         const tg = chunk("tips", t.exam_tips);
-        tg.forEach((g, i) => add({ kind: "tips", title: `${t.title}：學測考點${tg.length > 1 ? `（${i + 1}/${tg.length}）` : ""}`, items: g }));
+        tg.forEach((g, i) => add({ kind: "tips", title: `${t.title}：${subject.exam === "ast" ? "分科考點" : "學測考點"}${tg.length > 1 ? `（${i + 1}/${tg.length}）` : ""}`, items: g }));
       }
     });
 
