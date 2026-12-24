@@ -69,6 +69,13 @@ function unitTests() {
     b.questions.forEach((q) => { check(q.stem, "stem"); q.options.forEach((o) => check(o, "option")); A.tableInsights(q.table); A.tipsFor(q); });
     if (b.mixed) { check(b.mixed.intro, "stem"); b.mixed.parts.forEach((p) => check(p.q, "stem")); A.tableInsights(b.mixed.table); A.tipsFor(b.mixed); }
   })));
+  // 全真模擬試題：第貳部分的小題可能是選擇題或非選擇題
+  D.subjects.forEach((sub) => (sub.mocks || []).forEach((mk) => {
+    const choice = (q) => { check(q.stem, "stem"); q.options.forEach((o) => check(o, "option")); A.tableInsights(q.table); A.tipsFor(q); };
+    [...mk.groups, ...mk.mixeds].forEach((g) => { check(g.intro, "stem"); A.tableInsights(g.table); A.tipsFor(g); });
+    mk.questions.forEach(choice);
+    mk.mixeds.forEach((m) => m.parts.forEach((p) => (p.options ? choice(p) : check(p.q, "stem"))));
+  }));
   console.log(`A. 分析模組單元測試：通過（全站 ${n} 段文字、${nMarks} 個標註，原文與 HTML 結構皆未改動）`);
 }
 
