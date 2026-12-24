@@ -52,6 +52,11 @@ const out = { geom: S.GEOM, title: D.title, units: [] };
 for (const s of D.subjects) for (const u of s.knowledge) {
   let n = 0;
   for (const f of s.questions) if (f.unit_id === u.id) for (const b of f.banks) n += b.questions.length;
+  // 分科測驗的題目在 mocks：題目各自標註 unit，題組小題沒標時跟著題組
+  for (const m of s.mocks || []) {
+    n += m.questions.filter((q) => q.unit === u.id).length;
+    for (const x of m.mixeds) n += x.parts.filter((p) => p.options && (p.unit || x.unit) === u.id).length;
+  }
   out.units.push({ id: u.id, subject: s.name, order: u.order, title: u.title,
     deck: S.buildDeck(u, s, { questionCount: n, siteUrl }) });
 }

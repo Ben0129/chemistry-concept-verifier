@@ -136,8 +136,8 @@ class Matcher:
         for m in self.re.finditer(plain(text)):
             cands = self.map[m.group(0)]
             if len(cands) > 1 and subject:
-                same = [c for c in cands if c["subject"] == subject]
-                cands = same or cands
+                own = [c for c in cands if c["subject"] == subject]
+                cands = own or cands
             found.update(c["id"] for c in cands)
         return found
 
@@ -221,6 +221,33 @@ def iter_texts(subjects):
                         yield "question", m["id"], s["id"], f"parts[{i}].explain", part.get("a", "") + "\n" + part.get("rubric", "")
                     if m.get("table"):
                         yield "question", m["id"], s["id"], "table", "\n".join("　".join(r) for r in m["table"])
+        for mk in s.get("mocks", []):  # 分科測驗全真模擬試題
+            groups = {g["id"]: g for g in mk.get("groups", [])}
+            for q in mk["questions"]:
+                yield from _question_texts(q, groups.get(q.get("group")), s["id"])
+            for m in mk["mixeds"]:
+                yield "question", m["id"], s["id"], "title", m["title"]
+                yield "question", m["id"], s["id"], "stem", _context(m)
+                for i, part in enumerate(m["parts"]):
+                    if part.get("options"):
+                        yield from _question_texts(part, None, s["id"])
+                    else:
+                        yield "question", m["id"], s["id"], f"parts[{i}].q", part["q"]
+                        yield "question", m["id"], s["id"], f"parts[{i}].explain", part["a"] + "\n" + part["rubric"]
+
+
+def _context(g):
+    return "\n".join([g.get("intro", "")] + ["　".join(r) for r in g.get("table", [])])
+
+
+def _question_texts(q, group, sid):
+    if group:
+        yield "question", q["id"], sid, "group", _context(group)
+    yield "question", q["id"], sid, "stem", q["stem"]
+    yield "question", q["id"], sid, "options", "\n".join(q["options"])
+    yield "question", q["id"], sid, "explain", q["explain"]
+    if q.get("table"):
+        yield "question", q["id"], sid, "table", "\n".join("　".join(r) for r in q["table"])
 
 
 def index(terms, allow, subjects):
@@ -230,14 +257,19 @@ def index(terms, allow, subjects):
     q_of = {t["id"]: set() for t in terms}
     t_of = {t["id"]: set() for t in terms}
     issues = []
+    # 學測與分科測驗的題目分開索引：名詞只連到同一種考試的題目與主題
+    exam = {s["id"]: s.get("exam", "gsat") for s in subjects}
+    same = {(t["id"], e) for t in terms for e in set(exam.values()) if exam.get(t["subject"], "gsat") == e}
     for kind, oid, sid, field, text in iter_texts(subjects):
         # 詳解常提到干擾選項的概念、混合題標題都寫「混合題：」，只用題幹、選項、表格與混合題各小題建立題目索引
         if kind == "question" and not field.endswith("explain") and field != "title":
             for tid in matcher.find(text, sid):
-                q_of[tid].add(oid)
+                if (tid, exam[sid]) in same:
+                    q_of[tid].add(oid)
         elif kind == "topic":
             for tid in matcher.find(text, sid):
-                t_of[tid].add(oid)
+                if (tid, exam[sid]) in same:
+                    t_of[tid].add(oid)
         for a, t, ctx in checker.find(text):
             issues.append({"kind": kind, "id": oid, "subject": sid, "field": field, "found": a,
                            "term": t["id"], "suggest": t["term"], "context": ctx})

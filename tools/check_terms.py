@@ -37,6 +37,8 @@ def load_subjects():
         s["knowledge"].sort(key=lambda u: u["order"])
         for p in sorted(glob.glob(os.path.join(d, "questions", "*.json"))):
             s["questions"].append(load(p))
+        for p in sorted(glob.glob(os.path.join(d, "mocks", "*.json"))):
+            s.setdefault("mocks", []).append(load(p))
         out.append(s)
     return meta["subjects"], out
 

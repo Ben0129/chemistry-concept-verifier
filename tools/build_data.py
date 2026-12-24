@@ -2,6 +2,7 @@
 
 用法：python3 tools/build_data.py
 資料結構：data/subjects.json 列出各科；每科資料夾內有 curriculum.json、knowledge/*.json、questions/*.json。
+分科測驗的科目（subjects.json 中 "exam": "ast"）沒有 questions/，改放整份考卷 mocks/*.json。
 同時做基本檢查：代碼是否存在於該科 curriculum.json、單元與題號是否全站唯一、題目所屬單元是否有知識庫。
 各科的 glossary.json（專有名詞辭庫）也一併檢查並打包，並建立「名詞 ↔ 題目／知識點」索引與不建議用詞清單
 （詳細報告請執行 tools/check_terms.py）。
@@ -82,6 +83,21 @@ def main():
                         if c not in valid:
                             errors.append(f"{rel} {item['id']}: 未知代碼 {c}")
             s["questions"].append(q)
+        for p in sorted(glob.glob(os.path.join(d, "mocks", "*.json"))):
+            mk = load(p)
+            rel = os.path.relpath(p, ROOT)
+            mc = [x for m in mk["mixeds"] for x in m["parts"] if x.get("options")]
+            for item in mk["questions"] + mk["mixeds"] + mc + mk.get("groups", []):
+                if item["id"] in seen_ids:
+                    errors.append(f"{rel}: 題號重複 {item['id']}")
+                seen_ids.add(item["id"])
+                for c in split_codes(item.get("code", "")):
+                    if c not in valid:
+                        errors.append(f"{rel} {item['id']}: 未知代碼 {c}")
+            for item in mk["questions"] + mk["mixeds"]:
+                if item.get("unit") not in unit_ids:
+                    errors.append(f"{rel} {item['id']}: unit「{item.get('unit')}」沒有對應的知識庫")
+            s.setdefault("mocks", []).append(mk)
         order = {u["id"]: u["order"] for u in s["knowledge"]}
         s["questions"].sort(key=lambda q: order.get(q["unit_id"], 99))
 
@@ -120,7 +136,11 @@ def main():
         n_t = sum(len(u["topics"]) for u in s["knowledge"])
         n_q = sum(len(b["questions"]) for q in s["questions"] for b in q["banks"])
         n_m = sum(1 for q in s["questions"] for b in q["banks"] if b.get("mixed"))
-        print(f"{s['name']}：{len(s['knowledge'])} 單元、{n_t} 主題；{n_q} 題選擇題、{n_m} 組混合題")
+        for mk in s.get("mocks", []):
+            n_q += len(mk["questions"]) + sum(1 for m in mk["mixeds"] for x in m["parts"] if x.get("options"))
+            n_m += len(mk["mixeds"])
+        print(f"{s['name']}：{len(s['knowledge'])} 單元、{n_t} 主題；{n_q} 題選擇題、{n_m} 組混合題"
+              + (f"（{len(s['mocks'])} 回全真模擬試題）" if s.get("mocks") else ""))
     print(f"名詞辭庫：{len(terms)} 個名詞，{sum(1 for t in terms if q_of[t['id']])} 個有對應題目；不建議用詞 {len(issues)} 處"
           + ("（執行 python3 tools/check_terms.py 查看）" if issues else ""))
     print(f"→ {os.path.relpath(OUT, ROOT)}")

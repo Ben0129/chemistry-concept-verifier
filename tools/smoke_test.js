@@ -70,6 +70,32 @@ const SHOTS = process.argv[2];
         await page.waitForSelector(".score-big");
       }
     }
+    // 分科測驗全真模擬試題：切換到分科測驗，逐回作答；作答區塊數、圖與滿分都要正確
+    for (const s of data.subjects.filter((x) => (x.mocks || []).length)) {
+      await go(`#/mode/${s.exam}`);
+      await go(`#/exam?s=${s.id}`, `mock-list-${s.id}`);
+      for (const mk of s.mocks) {
+        await go(`#/exam/mock/${mk.id}`);
+        await page.waitForSelector("#submitExam");
+        const choices = mk.questions.length + mk.mixeds.reduce((a, m) => a + m.parts.filter((p) => p.options).length, 0);
+        const opts = await page.$$(".opts");
+        if (opts.length !== choices) throw new Error(`${mk.id} 選擇題顯示 ${opts.length} 題，應為 ${choices} 題`);
+        const broken = await page.$$eval("img", (els) => els.filter((e) => !e.complete || !e.naturalWidth).map((e) => e.getAttribute("src")));
+        if (broken.length) throw new Error(`${mk.id} 圖檔無法顯示：${broken.join("、")}`);
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `mock-${mk.id}.png`), fullPage: true });
+        const answers = [...mk.questions, ...mk.mixeds.flatMap((m) => m.parts.filter((p) => p.options))].map((q) => q.answer);
+        for (let i = 0; i < opts.length; i++) for (const c of answers[i]) await (await opts[i].$$(".opt"))["ABCDE".indexOf(c)].click();
+        await page.click("#submitExam");
+        await page.waitForSelector(".score-big");
+        const written = mk.mixeds.reduce((a, m) => a + m.parts.filter((p) => !p.options).reduce((b, p) => b + p.pts, 0), 0);
+        const score = await page.textContent(".score-big");
+        if (!score.includes(String(100 - written))) throw new Error(`${mk.id} 選擇題全對應得 ${100 - written} 分，畫面為 ${score}`);
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `mock-${mk.id}-result.png`) });
+      }
+    }
+    await go("#/review", "review-ast");
+    await go("#/stats", "stats-ast");
+    await go("#/mode/gsat");
     await go("#/exam", "exam-list");
     await page.click("#mixf button[type=submit]");
     await page.waitForSelector("#submitExam");
@@ -83,13 +109,19 @@ const SHOTS = process.argv[2];
   // 手機寬度
   await page.setViewportSize({ width: 390, height: 844 });
   await go("#/kb/chem4", "mobile-kb");
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-  if (overflow) errors.push("手機寬度出現水平捲動");
+  const checkWidth = async (where) => {
+    if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) errors.push(`手機寬度出現水平捲動：${where}`);
+  };
+  await checkWidth("chem4 知識庫");
+  for (const s of data.subjects.filter((x) => (x.mocks || []).length)) for (const mk of s.mocks) {
+    await go(`#/exam/mock/${mk.id}`, mk.id === "abio-A1" ? "mobile-mock" : null);
+    await checkWidth(mk.id);
+  }
 
   await browser.close();
   if (errors.length) {
     console.error("失敗：\n" + errors.join("\n"));
     process.exit(1);
   }
-  console.log(`通過：${data.subjects.length} 科、知識庫 ${units.length} 單元、${codes.length} 個代碼頁、${nQ} 題選擇題`);
+  console.log(`通過：${data.subjects.length} 科、知識庫 ${units.length} 單元、${codes.length} 個代碼頁、${nQ} 題選擇題、${data.subjects.reduce((a, s) => a + (s.mocks || []).length, 0)} 回分科測驗模擬試題`);
 })();

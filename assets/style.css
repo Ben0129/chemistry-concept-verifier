@@ -71,6 +71,10 @@ p { margin: .4em 0; }
   border-bottom: 1px solid var(--border);
 }
 .brand { font-weight: 700; font-size: 1.1rem; color: var(--text); white-space: nowrap; }
+.mode-switch { display: flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; flex: none; }
+.mode-switch a { padding: 3px 12px; font-size: .88rem; color: var(--muted); white-space: nowrap; }
+.mode-switch a:hover { background: var(--surface-2); text-decoration: none; }
+.mode-switch a.active { background: var(--accent); color: #fff; font-weight: 600; }
 .nav { display: flex; gap: 4px; flex-wrap: wrap; }
 .nav a { padding: 6px 12px; border-radius: 8px; color: var(--muted); }
 .nav a:hover { background: var(--surface-2); text-decoration: none; }
