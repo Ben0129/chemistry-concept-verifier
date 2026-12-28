@@ -177,7 +177,11 @@
     const all = [stem, parts, opts, header].join(" ");
     const tips = [];
     if (/錯誤|不正確|不合理|不屬於|不是|最不/.test(stem)) tips.push("⚠ 否定問法：這題要找「錯誤、不正確」的敘述。先把題目問的方向圈起來，再逐一檢查選項。");
-    if (item.type === "多選") tips.push("多選題：5 個選項各自獨立判斷，錯 1 個選項仍有 60% 的分數，不確定的選項也要用證據判斷，不要整題放棄。");
+    if (item.type === "多選") {
+      const n = (item.options || []).length || 5;
+      const pct = Math.round(((n - 2) / n) * 100);
+      tips.push(`多選題：${n} 個選項各自獨立判斷，錯 1 個選項仍有 ${pct}% 的分數，不確定的選項也要用證據判斷，不要整題放棄。`);
+    }
     if (/【規則】|（原子量|（[^（）]{0,40}＝[^（）]{0,40}）|已知[^，。；]{0,30}＝/.test(stem + parts)) tips.push("題幹提供了公式、規則或常數（紫色）：直接套用即可。若是課本沒教過的規則，就是「選修下放」，題目只考你會不會用。");
     const us = unitsIn(all);
     UNIT_GROUPS.forEach(([name, g]) => {
